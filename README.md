@@ -82,6 +82,31 @@ Add this mod: herdr.dev/mods/ecosquirrel-dev/e9l-herdr-sidebar
 
 ## Using it
 
+### Hover card
+
+Rest the pointer on a space for its repository at a glance: branch and changed
+files, the latest release, open issues and PRs, and the commits of the last
+14 days in the space's own color.
+
+<img src="docs/hover-card.png" alt="The hover card beside the ASTRON space: ecosquirrel-dev/e9l-claude-astron, main with 4 files changed, no release yet, 8 open issues, 0 open PRs, and 14 commit bars in the space's blue" width="558">
+
+### Space menu
+
+Right-click a space for Rename, **Choose icon…**, **Open on GitHub** (when the
+space has a GitHub remote), the worktree actions and Close.
+
+<img src="docs/space-menu.png" alt="The space menu over ORBIT-CHAT: Rename, Choose icon…, Open on GitHub, New worktree, Open worktree and Close, each with its icon" width="358">
+
+### Icon picker
+
+**Choose icon…** opens the picker: type to filter the 1512 Phosphor icons,
+click one to put it on the space's avatar, or **Use initial** to go back to the
+letter.
+
+<img src="docs/icon-picker.png" alt="The icon picker for ORBIT-CHAT: a search field, a grid of Phosphor icons and the buttons Use initial and Cancel" width="480">
+
+### Keys and clicks
+
 | Input | Action |
 |---|---|
 | Click a space | Show it |
