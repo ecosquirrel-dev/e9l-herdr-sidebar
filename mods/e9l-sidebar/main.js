@@ -2,7 +2,7 @@
 // and the space menu and icon picker it opens as overlays. A layout puts one copy per
 // block, and `view` in its props picks which part.
 // Based on Better Sidebar by Tawsif Aqib (Apache-2.0); modified for e9l Sidebar: adds the
-// space-menu and icon-picker parts. See NOTICE.
+// space-menu and icon-picker parts and the tree view. See NOTICE.
 import { View } from "gpui-kit";
 import { props } from "herdr";
 import { Spaces } from "./views/spaces.js";
@@ -15,6 +15,7 @@ import { IconPicker } from "./views/icon-picker.js";
 
 const PARTS = {
   lists: Lists,
+  tree: Lists,
   agents: Agents,
   footer: Footer,
   "panel-toggle": PanelToggle,

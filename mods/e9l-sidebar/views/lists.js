@@ -1,9 +1,12 @@
-// Based on Better Sidebar by Tawsif Aqib (Apache-2.0); modified for e9l Sidebar: renamed to e9l-sidebar. See NOTICE.
+// Based on Better Sidebar by Tawsif Aqib (Apache-2.0); modified for e9l Sidebar: renamed to
+// e9l-sidebar, and the `tree` view. See NOTICE.
 // Spaces and agents in one block. Combined (the default): tabs for Spaces, with
 // each space's tabs and agents under it, and Agents. With `combined: false` in the settings: the
 // two lists one above the other, as two blocks of this mod would draw them.
+// `view: "tree"`: only the Spaces tab's content under the plain Spaces header, with no tab bar
+// and no Pinned group; a pinned agent stays beneath its space.
 import { v_flex, h_flex } from "gpui-base";
-import { focused, theme, setAgentOrder } from "herdr";
+import { focused, theme, setAgentOrder, props } from "herdr";
 import { Spaces } from "./spaces.js";
 import { Agents } from "./agents.js";
 import { TEXT, Badge, Rail } from "./ui.js";
@@ -11,13 +14,14 @@ import { TEXT, Badge, Rail } from "./ui.js";
 const TABS = ["spaces", "agents"];
 
 export class Lists {
-  init(props, cx) {
+  init(given, cx) {
     this.spaces = new Spaces();
-    this.spaces.init(props, cx);
+    this.spaces.init(given, cx);
     this.agents = new Agents();
-    this.agents.init(props, cx);
+    this.agents.init(given, cx);
+    this.treeOnly = props()?.view === "tree";
     const saved = localStorage.getItem("lists.tab");
-    this.tab = TABS.includes(saved) ? saved : "spaces";
+    this.tab = this.treeOnly ? "spaces" : TABS.includes(saved) ? saved : "spaces";
   }
 
   pick(tab, cx) {
@@ -39,8 +43,11 @@ export class Lists {
     this.spaces.under = null;
     this.spaces.quiet = null;
     this.spaces.above = null;
+    // The tree on the rail: the spaces as numbers, nothing else.
+    if (this.treeOnly && collapsed)
+      return root.child(this.spaces.header(t, true)).child(this.spaces.body(t, true));
     // The rail has no room for tabs: both lists, as numbers.
-    if (!this.spaces.settings.combined || collapsed)
+    if (!this.treeOnly && (!this.spaces.settings.combined || collapsed))
       return root
         .child(
           v_flex()
@@ -52,8 +59,11 @@ export class Lists {
         .child(v_flex().flex_1().min_h(0).child(this.agents.render()));
 
     const view = this.agents.readView();
-    root.child(this.tabBar(t, view));
-    if (this.tab !== "spaces") return root.child(this.agents.render({ view, heading: false }));
+    if (this.treeOnly) root.child(this.spaces.header(t, false));
+    else {
+      root.child(this.tabBar(t, view));
+      if (this.tab !== "spaces") return root.child(this.agents.render({ view, heading: false }));
+    }
 
     // Spaces, each with its tabs and agents beneath in tab order, so rows don't move as
     // their state changes; next-agent keys follow that order.
@@ -62,7 +72,7 @@ export class Lists {
     // The agents as they are listed: a kept sub-agent is under its parent, so
     // it is not drawn again under its space.
     const all = view.model;
-    const pinned = view.groups.find((g) => g.id === "pinned");
+    const pinned = this.treeOnly ? null : view.groups.find((g) => g.id === "pinned");
     const pinList = pinned?.members.map((a) => a.address) ?? [];
     order.push(...pinList);
     const pins = new Set(pinList);

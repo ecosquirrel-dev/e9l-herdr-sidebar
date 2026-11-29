@@ -13,6 +13,12 @@ Everything Better Sidebar's recipe describes (branches, PR status, nested worktr
 machines, sort menu, pinned agents, the combined Spaces and Agents tabs), with these
 changes in the expanded list:
 
+- **Tree view.** With `props: { view: "tree" }` (the preview) the block shows the
+  Spaces header (label, sort menu, plus) and the spaces with their tabs and agents
+  beneath, as the combined Spaces tab does, but without the Spaces/Agents tab bar and
+  without the Pinned group: a pinned agent stays beneath its space, and next-agent keys
+  follow the drawn order. On the rail it shows the space numbers only. `lists` keeps
+  Better Sidebar's tabs and Pinned group.
 - **Frame.** Each space and the rows beneath it sit in a frame: 1px `border` on all
   sides, radius 10, 3px padding inside, 6px gap to the next frame. A main checkout
   and its worktrees share one frame: the main opens it (top border, rounded top),
@@ -78,6 +84,8 @@ icon paths), plus:
   `gh issue list --state open --limit 500 --json number`,
   `gh pr list --state open --limit 200 --json number`, each with `--repo`.
 - `views/space-menu.js`: `SpaceMenu`, adapted from Herdr's shipped `menu` mod.
+- `views/lists.js`: the `tree` view (`main.js` maps `tree` to `Lists`, which reads
+  `props().view`).
 - `views/icon-picker.js`: `IconPicker`; writes shared `space.icons`.
 - `views/phosphor-names.js`: the icon names; `phosphor/`: the regular-weight SVGs of
   `@phosphor-icons/core` 2.1.1 and their MIT licence.
@@ -110,6 +118,8 @@ icon paths), plus:
 
 ## Done when
 
+- With `view: "tree"` the block shows no Spaces/Agents tab bar and no Pinned group;
+  a pinned agent sits beneath its space.
 - `node --test tests/*.test.cjs` passes and `herdr-app check` succeeds for the
   runtime folder.
 - Each space shows a frame, a 22px avatar with its seeded color and a bold name;

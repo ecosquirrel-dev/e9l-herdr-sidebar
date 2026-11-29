@@ -24,7 +24,7 @@ function element() {
   return proxy;
 }
 
-async function harness({ settings = {}, tab = null, panes = [], sharedValues = {} } = {}) {
+async function harness({ settings = {}, tab = null, panes = [], sharedValues = {}, view = "lists" } = {}) {
   const pending = [];
   const stored = { "lists.tab": tab };
   const live = { order: [] };
@@ -63,7 +63,7 @@ async function harness({ settings = {}, tab = null, panes = [], sharedValues = {
     theme: () => new Proxy({}, { get: (_t, k) => String(k) }),
     layout: () => ({ id: "sidebar", size: { px: 268 } }),
     window: () => ({ active: true, platform: "macos" }),
-    props: () => ({ view: "lists" }),
+    props: () => ({ view }),
     shared: (k) => sharedValues[k],
     setShared() {},
     setAgentOrder: (list) => (live.order = [...list]),
@@ -288,3 +288,20 @@ test("combined render replaces a stale spaces renderFrame left by an interrupted
   assert.ok(!text(tree).includes("stale-shop"));
 });
 
+
+test("the tree view shows only spaces with their tabs and agents, under the plain Spaces header", async () => {
+  const { mod } = await harness({ view: "tree", tab: "agents" });
+  const root = mod.render();
+  assert.equal(find(root, "lists-tab-spaces"), undefined, "no Spaces/Agents tab bar");
+  assert.equal(find(root, "lists-tab-agents"), undefined);
+  const drawn = ids(root).filter((id) => /^(space-(shop|docs)|ag-t\d|tab-\w)$/.test(id));
+  assert.deepEqual(drawn, ["space-shop", "ag-t1", "ag-t3", "tab-d", "space-docs", "ag-t2"], "a saved Agents tab is ignored");
+});
+
+test("in the tree view a pinned agent stays beneath its space, with no Pinned group", async () => {
+  const { mod, live } = await harness({ view: "tree" });
+  live.agents.find((a) => a.address === "t3").pinned = true;
+  const order = ids(mod.render()).filter((id) => /^(space-(shop|docs)|ag-t\d)$/.test(id));
+  assert.deepEqual(order, ["space-shop", "ag-t1", "ag-t3", "space-docs", "ag-t2"]);
+  assert.deepEqual(live.order, ["t1", "t3", "t2"], "next-agent keys follow the drawn order");
+});

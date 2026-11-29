@@ -44,6 +44,7 @@ name-seeded colors, a GitHub hover card and a space menu.
 | **Hover card** | Rest on a space to see its GitHub repository, branch, ahead/behind and changed files, the latest release, open issues and PRs, and 14 days of commits in the space's color |
 | **Open on GitHub** | Right-click a space to open its repository page |
 | **Quiet spaces fade** | A space without a commit or an agent status change for a week is drawn faded |
+| **Tree view** | `view: "tree"` shows only spaces with their tabs and agents beneath, with no Spaces/Agents switch and no Pinned group |
 | **Everything from Better Sidebar** | Branches, pull request status, nested worktrees, machines, sorting, pinned agents, the combined Spaces and Agents tabs |
 
 ## Quick start
@@ -65,12 +66,19 @@ Add this mod: herdr.dev/mods/ecosquirrel-dev/e9l-herdr-sidebar
    the spaces list to:
 
    ```json
-   "content": { "mod": "e9l-sidebar", "props": { "view": "lists" } }
+   "content": { "mod": "e9l-sidebar", "props": { "view": "tree" } }
    ```
 
-   `view: "lists"` shows Spaces and Agents under two tabs in one block. Leave
-   `props` out for the spaces list alone, and use `{ "view": "agents" }` for a
-   separate agents block.
+   The `view` prop picks what the block shows:
+
+   | `view` | Shows |
+   |---|---|
+   | `"tree"` | Each space with its tabs and agents beneath it, under the plain Spaces header. Pinned agents stay beneath their space. The look in the preview. |
+   | `"lists"` | Spaces and Agents under two tabs, with a Pinned group above the spaces. |
+   | left out | The spaces alone, without their tabs and agents. |
+   | `"agents"` | The agents list alone, for a separate block. |
+
+   With `tree`, hide your layout's separate agents block (`"hidden": true`).
 3. Optional: merge `keys.json` into `~/.config/herdr-app/keys.json` for
    `cmd-shift-b`, which toggles a right panel when the layout has a
    `{ "view": "panel-toggle" }` block.
