@@ -75,6 +75,8 @@ function harness(view) {
     },
     appHome: () => "/app",
     readTextFile: async (file) => live.files?.[file] ?? null,
+    // No Claude polling in these tests; claude-subagents.test.cjs drives it by hand.
+    checking: () => true,
   };
   vm.createContext(context);
   return { live, stored, overlays, order, commands, context };
@@ -89,7 +91,10 @@ function read(file) {
 
 function load(h, file, name) {
   if (!h.kitLoaded) {
-    vm.runInContext(read("settings.js") + read("defaults.js") + read("views/find-node.js") + read("views/ui.js"), h.context);
+    vm.runInContext(
+      read("settings.js") + read("defaults.js") + read("views/find-node.js") + read("views/ui.js") + read("claude/subagents.js"),
+      h.context,
+    );
     h.kitLoaded = true;
   }
   const source = read(file);

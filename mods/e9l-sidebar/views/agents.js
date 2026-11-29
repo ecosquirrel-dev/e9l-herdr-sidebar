@@ -17,8 +17,10 @@ import {
   setAgentOrder,
   window,
   layout,
+  checking,
 } from "herdr";
 import { findNode } from "./find-node.js";
+import { ClaudeSubagents } from "../claude/subagents.js";
 import { loadSettings } from "../settings.js";
 import { DEFAULT_SETTINGS } from "../defaults.js";
 import { TEXT, Icon, IconButton, GroupHeader, Menu, MenuLabel, MenuOption } from "./ui.js";
@@ -185,6 +187,17 @@ export class Agents {
     this.migratingPins = new Set();
     this.nameBy = DEFAULT_SETTINGS.agent_name;
     cx.timer.every(30000, (cx) => cx.notify());
+    // Claude Code's own helpers live in files, not terminals: read them every few seconds.
+    this.claude = new ClaudeSubagents();
+    if (!checking()) {
+      const pollClaude = (cx) =>
+        cx.spawn(async (cx) => {
+          if (await this.claude.poll()) cx.notify();
+        });
+      pollClaude(cx);
+      // Often enough that a helper's start shows while it runs, rare enough to stay cheap.
+      cx.timer.every(3000, pollClaude);
+    }
     // The spaces view reports problems with the settings; this one only needs the name.
     cx.spawn(async (cx) => {
       const { settings } = await loadSettings("e9l-sidebar", DEFAULT_SETTINGS);
@@ -310,6 +323,21 @@ export class Agents {
     });
   }
 
+  // The tree's lines in front of a sub-agent row: a rail, or a rail with its branch.
+  treeLines(lines, t) {
+    return lines.map((l) =>
+      div()
+        .self_start()
+        .mt(-4)
+        .w(9)
+        .h(17)
+        .mr(4)
+        .flex_none()
+        .when(Boolean(l), (el) => el.border_l(1.5).border_color(t.input))
+        .when(l === "└" || l === "├", (el) => el.border_b(1.5).rounded_bl(6)),
+    );
+  }
+
   subRow(t, s, shown, compact) {
     const k = s.t;
     const st = kidStatus(k, this.listed);
@@ -332,19 +360,7 @@ export class Agents {
           ? run("pane.focus", { terminal: k.address })
           : this.peek(k.address),
       )
-      .children(
-        s.lines.map((l) =>
-          div()
-            .self_start()
-            .mt(-4)
-            .w(9)
-            .h(17)
-            .mr(4)
-            .flex_none()
-            .when(Boolean(l), (el) => el.border_l(1.5).border_color(t.input))
-            .when(l === "└" || l === "├", (el) => el.border_b(1.5).rounded_bl(6)),
-        ),
-      )
+      .children(this.treeLines(s.lines, t))
       .when(Boolean(pic), (el) => el.child(div().mr(8).child(pic)))
       .child(
         div()
@@ -610,10 +626,68 @@ export class Agents {
 
   agentWithSubs(a, i, view, t) {
     if (view.collapsed) return [this.railRow(a, i, t)];
-    const subs = this.tree(view.all, a.address, [], view.childrenByParent);
+    const kids = this.tree(view.all, a.address, [], view.childrenByParent);
+    // Claude's own helpers first, then the terminals it started, on one tree.
+    const subs = [...this.claudeSubs(a, kids.length > 0), ...kids];
     const row = this.agentRow(a, subs, view, t);
     if (this.folded.has(a.address)) return [row];
-    return [row, ...subs.map((s) => this.subRow(t, s, view.shown, view.byPriority))];
+    return [
+      row,
+      ...subs.map((s) => (s.claude ? this.claudeRow(t, s, a) : this.subRow(t, s, view.shown, view.byPriority))),
+    ];
+  }
+
+  // A Claude agent's helpers as tree entries; `more` when terminal sub-agents follow them.
+  // `t` carries the word the fold button colors by: running counts as working.
+  claudeSubs(a, more) {
+    const list = this.claude?.list(a.address) ?? [];
+    return list.map((c, i) => ({
+      claude: c,
+      t: { address: `cc-${c.id}`, status: c.state === "running" ? "working" : "idle" },
+      lines: [i === list.length - 1 && !more ? "└" : "├"],
+    }));
+  }
+
+  // A Claude helper: what it was asked, quietly its type, and running, done or stopped.
+  // It has no terminal, so a click goes to the Claude terminal that started it.
+  claudeRow(t, s, a) {
+    const c = s.claude;
+    const state =
+      c.state === "running"
+        ? this.status(t, { status: "working" })
+        : Icon(c.state === "done" ? "check" : "x", 12).mx(1).text_color(c.state === "done" ? t.done : t.dim);
+    return h_flex()
+      .id(`cc-${c.id}`)
+      .pl(39)
+      .pr(8)
+      .rounded(8)
+      .h(26)
+      .flex_none()
+      .gap(0)
+      .items_center()
+      .text_size(12.5)
+      .cursor_pointer()
+      .hover((st) => st.bg(t.hover))
+      .tooltip([c.type, c.model].filter(Boolean).join(" · ") || "Claude sub-agent")
+      .on_click(() => run("pane.focus", { pane: a.pane }))
+      .children(this.treeLines(s.lines, t))
+      .child(div().mr(8).child(Icon("bot", 14).text_color(t.dim)))
+      .child(
+        h_flex()
+          .flex_1()
+          .min_w(0)
+          .gap(5)
+          .items_center()
+          .child(
+            div()
+              .min_w(0)
+              .truncate()
+              .text_color(c.state === "running" ? t.foreground : t.muted)
+              .child(c.description),
+          )
+          .when(Boolean(c.type), (el) => el.child(this.programName(c.type, t))),
+      )
+      .child(state);
   }
 
   railRow(a, i, t) {

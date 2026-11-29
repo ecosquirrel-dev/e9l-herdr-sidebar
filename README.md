@@ -45,6 +45,7 @@ name-seeded colors, a GitHub hover card and a space menu.
 | **Open on GitHub** | Right-click a space to open its repository page |
 | **Quiet spaces fade** | A space without a commit or an agent status change for a week is drawn faded |
 | **Tree view** | `view: "tree"` shows only spaces with their tabs and agents beneath, with no Spaces/Agents switch and no Pinned group |
+| **Claude sub-agents** | Under each Claude Code agent, the helpers it started with the Agent tool: what they were asked, their type, running or done; a finished one stays ten minutes |
 | **Everything from Better Sidebar** | Branches, pull request status, nested worktrees, machines, sorting, pinned agents, the combined Spaces and Agents tabs |
 
 ## Quick start
@@ -174,10 +175,14 @@ flowchart LR
 - It runs the **GitHub CLI (`gh`)** locally with your existing login for pull
   request status and the hover card, at most once a minute per checkout.
   Without `gh`, navigation keeps working.
-- It runs **`hc machine ls`** to list your machines.
+- It runs **`hc machine ls`** to list your machines, and **`hc get <terminal>`**
+  for a Claude terminal whose process id Herdr does not report.
 - It makes no other network requests and sends no telemetry.
-- Outside its own folder it reads only `mods/better-config/mod.json`, to show a
-  Mod settings button when Better Config is installed.
+- Outside its own folder it reads `mods/better-config/mod.json`, to show a
+  Mod settings button when Better Config is installed, and for local Claude Code
+  terminals `~/.claude/sessions/<pid>.json` and the sub-agent
+  `~/.claude/projects/<project>/<session>/subagents/*.meta.json` files. It never
+  reads transcripts, prompts or answers.
 
 ## Uninstall
 

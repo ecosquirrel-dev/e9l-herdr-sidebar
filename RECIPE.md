@@ -67,6 +67,12 @@ changes in the expanded list:
   is kept for that checkout. Agent states do not change the card.
 - Colors are recomputed during data synchronization (never in render) and written
   to shared `space.colors` only when they differ.
+- Under a local Claude Code agent, its Agent-tool helpers hang on the agent's tree,
+  before any terminal sub-agents: a bot icon, the helper's description, its
+  `agentType` dimmed, then a spinner while running, a check when done, an x when
+  stopped by the user. A finished helper stays 10 minutes after the sidebar saw it
+  end; helpers already over when a terminal is first read stay hidden. Clicking one
+  focuses the agent's pane. The fold chevron counts and folds them with the rest.
 - Everything else behaves as Better Sidebar's recipe says.
 
 ## Built from
@@ -115,6 +121,13 @@ icon paths), plus:
   `flex_wrap` grid.
 - Colors depend on the set of space names: a new space can move another one's color
   when they wish for the same hue.
+- Claude helpers run inside the claude process, so Herdr never lists them. The chain
+  is the terminal's `foreground.pid` (else `hc get <t> --json`), then
+  `~/.claude/sessions/<pid>.json` for `sessionId` and `cwd`, then
+  `~/.claude/projects/<cwd with every non-alphanumeric as "-">/<sessionId>/subagents/*.meta.json`.
+  A meta without `finished` or `stoppedByUser` is running. `fs/promises` has no
+  `stat`, so end times are stamped when a poll sees the change (every 3 s), not
+  read from the files. The poller stays off under `checking()`.
 
 ## Done when
 
@@ -130,3 +143,5 @@ icon paths), plus:
   release, issue and PR counts and 14 colored commit bars.
 - Seven or twelve differently named spaces get distinct colors; a rename recolors.
 - A space idle for over a week fades; the shown one never does.
+- A Claude Code agent that starts a helper shows it beneath itself with a spinner
+  within 3 s; once it finishes the row shows a check and goes after 10 minutes.
