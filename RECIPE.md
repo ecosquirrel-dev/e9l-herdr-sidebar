@@ -1,0 +1,122 @@
+# e9l Sidebar
+
+A replacement spaces sidebar for a person's Herdr layout, built on Better Sidebar
+(munza/herdr-mods, commit `35425e6`). Every space sits in a rounded frame with its
+tabs and agents, carries a Phosphor icon on a muted color seeded by its name, and
+shows its GitHub repository in a hover card. It requires Herdr Desktop 0.1.16 or newer.
+
+![e9l Sidebar](preview.png)
+
+## What you see
+
+Everything Better Sidebar's recipe describes (branches, PR status, nested worktrees,
+machines, sort menu, pinned agents, the combined Spaces and Agents tabs), with these
+changes in the expanded list:
+
+- **Frame.** Each space and the rows beneath it sit in a frame: 1px `border` on all
+  sides, radius 10, 3px padding inside, 6px gap to the next frame. A main checkout
+  and its worktrees share one frame: the main opens it (top border, rounded top),
+  the last worktree closes it (bottom border, rounded bottom). The compact rail has
+  no frames.
+- **Avatar.** 22px square, radius 6, white bold initial at the avatar text size, or a
+  16px Phosphor icon in white when one is picked.
+- **Avatar color.** Twelve hues 30° apart at HSL saturation 32%, lightness 44%. A
+  space's wished hue is FNV-1a over the lowercased name, mixed by MurmurHash3's
+  finalizer, modulo 12. Spaces are taken in alphabetical order (`localeCompare`, ties
+  by id); each takes its wished hue or the next free one. Past twelve, hues repeat.
+  The space named `~` keeps no color.
+- **Name.** Bold, `foreground`.
+- **Stale.** A frame drawn at opacity 0.45 when the space is not shown and both its
+  last commit and its tabs' last status change are older than 7 days. A space with
+  neither time known is never faded.
+- **Hover card.** 230px wide, `popover` background, 1px `input` border, radius 10,
+  large shadow, 14px padding, to the right of the row (anchor `left_center`), after
+  450ms. Lines: the space name (13.5px bold); the `owner/repo` of its origin remote
+  in `dim`, or "no GitHub remote"; branch with `↑n ↓n` and "· n files changed" or
+  "· clean"; "Release vX · 3 days ago" or "No release yet" in `dim`; one line with
+  "**n** open issues   **n** open PRs" (12.5px, numbers bold, a zero in `dim`); the
+  caption "COMMITS 14 days · total" and 14 bars, oldest left, 2px apart, 30px tall at
+  most, in the space's avatar color at opacity 0.45 to 1 by the day's share of the
+  busiest day; an empty day is a 1px `border` line. A failed `gh` read shows its
+  message at the bottom in `blocked`. "Loading…" until the first read ends.
+- **Space menu.** A popup 200px wide: Rename, Choose icon…, Open on GitHub (only with
+  a GitHub remote), New worktree and Open worktree (in a Git checkout), Remove
+  worktree (in a linked worktree), a separator, Close. Each row 31px with a 14px
+  Phosphor icon in `muted` (pencil-simple, smiley, github-logo, git-branch, x) and the
+  bound key at the right.
+- **Icon picker.** A dialog 480 by 540: title "Icon for <space>", an Esc hint, a
+  search field ("Search icons, e.g. rocket, database, chat"), a 368px scrolling grid
+  of 46px cells (a 20px icon, hover fill, the picked one filled `accent`) that wraps
+  to the width with the leftover split evenly on both sides, and a footer with the
+  count, "Use initial" (when an icon is set) and "Cancel".
+
+## How it behaves
+
+- Right-click a space opens the space menu for it. Choose icon… opens the picker;
+  typing filters names containing every typed word; clicking a cell stores the icon
+  and closes; Use initial removes it; Esc closes. Open on GitHub opens
+  `https://github.com/<owner>/<repo>` from origin, else the first remote, through the
+  event context's `open_url`. Worktree items open Herdr's `worktree` dialog.
+- Resting the pointer on a row starts loading its card unless one younger than 60s
+  is kept for that checkout. Agent states do not change the card.
+- Colors are recomputed during data synchronization (never in render) and written
+  to shared `space.colors` only when they differ.
+- Everything else behaves as Better Sidebar's recipe says.
+
+## Built from
+
+One runtime folder, `mods/e9l-sidebar/`: Better Sidebar's files with `better-sidebar`
+renamed to `e9l-sidebar` (shared key `e9l-sidebar.space-parents`, settings name, ids,
+icon paths), plus:
+
+- `views/space-card.js`: `SpaceCards` with `want(key, folder, machine, cx)` and
+  `wrap(row, id, key, name, g, theme, color)`, which returns
+  `HoverCard.new("space-card-<id>").anchor("left_center").open_delay(450).trigger(row).content(card)`.
+  Reads: `git --no-optional-locks remote get-url origin`, `status --porcelain`,
+  `log --since=14.days --format=%cd --date=short` on the space's machine; locally
+  `gh release list --limit 1 --json tagName,publishedAt`,
+  `gh issue list --state open --limit 500 --json number`,
+  `gh pr list --state open --limit 200 --json number`, each with `--repo`.
+- `views/space-menu.js`: `SpaceMenu`, adapted from Herdr's shipped `menu` mod.
+- `views/icon-picker.js`: `IconPicker`; writes shared `space.icons`.
+- `views/phosphor-names.js`: the icon names; `phosphor/`: the regular-weight SVGs of
+  `@phosphor-icons/core` 2.1.1 and their MIT licence.
+- `views/spaces.js`: the frame in `grouped()`, `nameSlot`/`slotColor`/`spaceColors`
+  and `updateColors`, `stale()`, the avatar, bold names, the hover card around each
+  row (`on_hover` starts the load), `menu()` opening the mod itself with
+  `props: { view: "space-menu", target: { id } }`, and `icons` in the render frame.
+- `git/checkouts.js`: `readCheckout` also returns `committed` (ms) from
+  `git log -1 --format=%ct`.
+- `main.js`: the `space-menu` and `icon-picker` parts in `PARTS`.
+
+## Watch out
+
+- The space menu and the picker are views of this mod, so they open with
+  `mod: "e9l-sidebar"` and a `view` prop; a separate mod folder would break the
+  standalone test and the single install.
+- `HoverCard` never reports opening; load on the row's `on_hover` instead.
+- `row()` returns the hover card, the clickable row is its trigger; tests find the
+  row by its id `space-<id>`.
+- A render reads shared state three times (sort, `space.colors`, `space.icons`);
+  read them through the render frame, not per row.
+- The test loader runs every file in one context: top-level names must be unique
+  across files (hence `CARD_TIMEOUT_MS` and `MENU_TIMEOUT_MS`).
+- Write `mod.json` before `main.js` when installing by hand; a folder seen without
+  `"place": "none"` gets docked into the shown layout.
+- `v_virtual_list` drew nothing inside the dialog; the picker uses a plain scrolling
+  `flex_wrap` grid.
+- Colors depend on the set of space names: a new space can move another one's color
+  when they wish for the same hue.
+
+## Done when
+
+- `node --test tests/*.test.cjs` passes and `herdr-app check` succeeds for the
+  runtime folder.
+- Each space shows a frame, a 22px avatar with its seeded color and a bold name;
+  worktrees share their main's frame.
+- Right-click shows the space menu; Choose icon… picks an icon that appears on the
+  avatar; Use initial brings the letter back; Open on GitHub opens the repository.
+- Resting on a space shows the card to the right with repository, local state,
+  release, issue and PR counts and 14 colored commit bars.
+- Seven or twelve differently named spaces get distinct colors; a rename recolors.
+- A space idle for over a week fades; the shown one never does.

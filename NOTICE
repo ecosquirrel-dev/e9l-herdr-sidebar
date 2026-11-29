@@ -1,0 +1,36 @@
+e9l Sidebar
+Copyright 2026 ecosquirrel-dev
+
+e9l Sidebar is a modified version of Better Sidebar from Herdr Mods by
+Tawsif Aqib (https://github.com/munza/herdr-mods), taken at commit
+35425e69d48523e8d90cfb7611524b0af8827e24 and licensed under the Apache
+License, Version 2.0. Its NOTICE reads, for Better Sidebar:
+
+  Herdr Mods
+  Copyright 2026 Tawsif Aqib
+
+  Better Sidebar adapts code from Herdr Desktop's shipped spaces and agents
+  mods. Its bundled navigation and pull-request SVG icons are also adapted
+  from Herdr Desktop. Herdr Desktop is available at
+  https://github.com/herdrdev/herdr-app and is licensed under the Apache
+  License, Version 2.0.
+
+  This distribution adds right-aligned space branches, standalone GitHub CLI
+  pull-request status, documentation, and tests.
+
+The space menu (mods/e9l-sidebar/views/space-menu.js) adapts the space items
+of Herdr Desktop's shipped menu mod, licensed under the Apache License,
+Version 2.0.
+
+e9l Sidebar bundles icons from Phosphor Icons (@phosphor-icons/core 2.1.1,
+regular weight), copyright (c) 2023 Phosphor Icons, licensed under the MIT
+License (https://github.com/phosphor-icons/core). The licence text ships
+beside them as mods/e9l-sidebar/phosphor/LICENSE.txt.
+
+Changes in e9l Sidebar: a rounded frame around each space with its tabs and
+agents; Phosphor icons on the space avatar, picked from a dialog; avatar
+colors seeded by the space name; bold space names; a hover card with the
+repository, local state, latest release, open issue and pull request counts
+and 14 days of commits; a space menu with Choose icon… and Open on GitHub;
+faded spaces after a quiet week. Files changed from Better Sidebar say so in
+their header comment.
