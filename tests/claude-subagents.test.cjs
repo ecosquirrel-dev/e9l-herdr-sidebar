@@ -47,13 +47,12 @@ function machine() {
     .replace(/^import\s+[\s\S]*?;\n/gm, "")
     .replaceAll("export ", "");
   vm.runInContext(
-    `${source}\nglobalThis.ClaudeSubagents = ClaudeSubagents; globalThis.claudeSlug = claudeSlug; globalThis.claudeSubagentState = claudeSubagentState;`,
+    `${source}\nglobalThis.ClaudeSubagents = ClaudeSubagents; globalThis.claudeSlug = claudeSlug; globalThis.claudeSubagentState = claudeSubagentState; globalThis.claudeShown = claudeShown;`,
     context,
   );
   return { live, meta, context, tracker: new context.ClaudeSubagents() };
 }
 
-const MIN = 60000;
 // Values made inside the vm belong to its realm: copy them out before a deep comparison.
 const plain = (value) => JSON.parse(JSON.stringify(value));
 const states = (list) => plain(list.map((c) => `${c.description}:${c.state}`));
@@ -71,7 +70,7 @@ test("a meta file says running until it is finished or stopped by the user", () 
   assert.equal(context.claudeSubagentState({ finished: true, stoppedByUser: true }), "stopped");
 });
 
-test("running helpers show under their terminal; ones over at first read stay hidden", async () => {
+test("running helpers show under their terminal; finished ones without a running relative do not", async () => {
   const { meta, tracker } = machine();
   meta("a1", { description: "Explore auth", agentType: "Explore", model: "sonnet" });
   meta("a2", { description: "Old review", finished: true });
@@ -81,37 +80,24 @@ test("running helpers show under their terminal; ones over at first read stay hi
   assert.equal(tracker.list("t9").length, 0);
 });
 
-test("a helper seen running lingers ten minutes after it ends, then goes", async () => {
+test("a helper goes on the first poll after it ends", async () => {
   const { meta, tracker } = machine();
   meta("a1", { description: "Explore auth" });
   await tracker.poll(0);
-  meta("a1", { description: "Explore auth", finished: true });
-  assert.equal(await tracker.poll(1 * MIN), true);
-  assert.deepEqual(states(tracker.list("t1")), ["Explore auth:done"]);
-  assert.equal(await tracker.poll(10 * MIN), false);
-  assert.deepEqual(states(tracker.list("t1")), ["Explore auth:done"]);
-  assert.equal(await tracker.poll(11 * MIN), true);
+  meta("a1", { description: "Explore auth", finished: true, stoppedByUser: true });
+  assert.equal(await tracker.poll(1), true);
   assert.equal(tracker.list("t1").length, 0);
 });
 
-test("a helper that started and ended between two polls still lingers", async () => {
-  const { meta, tracker } = machine();
-  await tracker.poll(0);
-  meta("a3", { description: "Quick lookup", finished: true, stoppedByUser: true });
-  await tracker.poll(MIN);
-  assert.deepEqual(states(tracker.list("t1")), ["Quick lookup:stopped"]);
-});
-
-test("an ended helper's meta file is read once, a running one on every poll", async () => {
+test("a resumed helper shows again: every poll reads every meta file", async () => {
   const { live, meta, tracker } = machine();
-  meta("a1", { description: "Runs" });
+  meta("w1", { description: "Worker 1", finished: true });
   await tracker.poll(0);
-  meta("a1", { description: "Runs", finished: true });
+  assert.equal(tracker.list("t1").length, 0);
+  meta("w1", { description: "Worker 1" });
   await tracker.poll(1);
-  await tracker.poll(2);
-  await tracker.poll(3);
-  const metaReads = live.reads.filter((f) => f.endsWith("agent-a1.meta.json")).length;
-  assert.equal(metaReads, 2);
+  assert.deepEqual(states(tracker.list("t1")), ["Worker 1:running"]);
+  assert.equal(live.reads.filter((f) => f.endsWith("agent-w1.meta.json")).length, 2);
 });
 
 test("the list keeps the order helpers were first seen in, not the file names'", async () => {
@@ -152,12 +138,53 @@ test("other programs, remote terminals and missing files show nothing and never 
   assert.equal(await tracker.poll(1), false);
 });
 
-test("a session file without helpers yet still counts as read, so a quick helper lingers", async () => {
+test("a helper started by another helper names its starter as parent", async () => {
   const { meta, tracker } = machine();
+  meta("w1", { description: "Worker 1", spawnDepth: 1 });
+  meta("p1", { description: "Plan 1", parentAgentId: "w1", spawnDepth: 2 });
   await tracker.poll(0);
-  meta("q", { description: "Quick", finished: true });
+  const [worker, plan] = plain(tracker.list("t1"));
+  assert.equal(worker.parent, null);
+  assert.equal(plan.parent, `${SESSION}/agent-w1`);
+  assert.equal(plan.id, `${SESSION}/agent-p1`);
+});
+
+test("a finished Worker stays while a child of it still runs, and goes with it", async () => {
+  const { meta, tracker } = machine();
+  meta("w1", { description: "Worker 1", finished: true });
+  meta("i1", { description: "Implement 1", parentAgentId: "w1" });
+  meta("old", { description: "Old worker", finished: true });
+  await tracker.poll(0);
+  assert.deepEqual(states(tracker.list("t1")).sort(), ["Implement 1:running", "Worker 1:done"]);
+  meta("i1", { description: "Implement 1", parentAgentId: "w1", finished: true });
   await tracker.poll(1);
-  assert.deepEqual(states(tracker.list("t1")), ["Quick:done"]);
+  assert.equal(tracker.list("t1").length, 0);
+});
+
+test("a Worker's whole branch goes the moment the Worker ends", async () => {
+  const { meta, tracker } = machine();
+  meta("w1", { description: "Worker 1" });
+  meta("p1", { description: "Plan 1", parentAgentId: "w1", finished: true });
+  await tracker.poll(0);
+  assert.deepEqual(states(tracker.list("t1")).sort(), ["Plan 1:done", "Worker 1:running"]);
+  meta("w1", { description: "Worker 1", finished: true });
+  await tracker.poll(1);
+  assert.equal(tracker.list("t1").length, 0);
+});
+
+test("claudeShown keeps running helpers, their ancestors and descendants, nothing else", () => {
+  const { context } = machine();
+  const c = (id, parent, state) => ({ id, parent, state });
+  const list = [
+    c("root", null, "done"),
+    c("mid", "root", "done"),
+    c("leaf", "mid", "running"),
+    c("sibling", "root", "done"),
+    c("gone", null, "done"),
+    c("goneKid", "gone", "done"),
+    c("orphan", "missing", "running"),
+  ];
+  assert.deepEqual(plain(context.claudeShown(list).map((x) => x.id)), ["root", "mid", "leaf", "sibling", "orphan"]);
 });
 
 // ── Drawn under the agent ─────────────────────────────────────────────────────
@@ -218,8 +245,8 @@ const parent = { address: "t1", pane: "p-t1", status: "working", tab: "a", progr
 test("Claude helpers hang under their agent, running and done, and a click focuses the agent", () => {
   const { mod, commands } = agentsView();
   mod.claude.visible.set("t1", [
-    { id: "s/a1", description: "Explore auth", type: "Explore", model: "sonnet", state: "running", endedAt: null },
-    { id: "s/a2", description: "Review diff", type: "general-purpose", model: null, state: "done", endedAt: 0 },
+    { id: "s/a1", description: "Explore auth", type: "Explore", model: "sonnet", state: "running" },
+    { id: "s/a2", description: "Review diff", type: "general-purpose", model: null, state: "done" },
   ]);
   const rows = mod.agentWithSubs(parent, 0, view, new Proxy({}, { get: (_t, k) => String(k) }));
   assert.deepEqual(plain(rows.map((r) => r.id)), ["ag-t1", "cc-s/a1", "cc-s/a2"]);
@@ -236,7 +263,7 @@ test("folding the agent hides its Claude helpers, and an agent without any draws
   const { mod } = agentsView();
   const t = new Proxy({}, { get: (_t, k) => String(k) });
   assert.deepEqual(plain(mod.agentWithSubs(parent, 0, view, t).map((r) => r.id)), ["ag-t1"]);
-  mod.claude.visible.set("t1", [{ id: "s/a1", description: "X", type: null, model: null, state: "stopped", endedAt: 0 }]);
+  mod.claude.visible.set("t1", [{ id: "s/a1", description: "X", type: null, model: null, state: "stopped" }]);
   mod.folded.add("t1");
   assert.deepEqual(plain(mod.agentWithSubs(parent, 0, view, t).map((r) => r.id)), ["ag-t1"]);
   mod.folded.delete("t1");
@@ -247,4 +274,85 @@ test("folding the agent hides its Claude helpers, and an agent without any draws
 
 test("the icons the helper rows draw ship with the mod", () => {
   for (const name of ["bot", "check", "x", "spinner"]) assert.ok(fs.existsSync(path.join(runtime, `icons/${name}.svg`)), name);
+});
+
+// ── Nested helpers ────────────────────────────────────────────────────────────
+
+const helper = (id, parent, state = "running") => ({
+  id, parent, description: id, type: null, model: null, state,
+});
+const theme = new Proxy({}, { get: (_t, k) => String(k) });
+const ids = (rows) => plain(rows.map((r) => r.id));
+
+test("helpers hang under the helper that started them, one level deeper each", () => {
+  const { mod } = agentsView();
+  mod.claude.visible.set("t1", [
+    helper("w1", null, "done"),
+    helper("w2", null),
+    helper("p1", "w1", "done"),
+    helper("i1", "w1"),
+    helper("p2", "w2"),
+  ]);
+  const subs = mod.claudeSubs(parent, false);
+  assert.deepEqual(
+    plain(subs.map((s) => `${s.claude.id}:${s.lines.join("")}`)),
+    ["w1:├", "p1:│├", "i1:│└", "w2:└", "p2:└"],
+  );
+  assert.deepEqual(ids(mod.agentWithSubs(parent, 0, view, theme)), ["ag-t1", "cc-w1", "cc-p1", "cc-i1", "cc-w2", "cc-p2"]);
+});
+
+test("a helper whose starter is not shown hangs on the agent itself", () => {
+  const { mod } = agentsView();
+  mod.claude.visible.set("t1", [helper("i1", "gone")]);
+  assert.deepEqual(plain(mod.claudeSubs(parent, false).map((s) => s.lines)), [["└"]]);
+});
+
+test("every helper with children folds on its own, with a count colored by the most urgent", () => {
+  const { mod } = agentsView();
+  mod.claude.visible.set("t1", [helper("w1", null, "done"), helper("w2", null), helper("p1", "w1"), helper("x1", "p1")]);
+  let rows = mod.agentWithSubs(parent, 0, view, theme);
+  assert.ok(find(rows[1], "fold-cc-w1"), "a Worker with children has a chevron");
+  assert.ok(find(rows[2], "fold-cc-p1"), "a nested helper with children too");
+  assert.ok(!find(rows[4], "fold-cc-w2"), "a helper without children has none");
+  // Folding the Worker hides its whole branch, and only that.
+  find(rows[1], "fold-cc-w1").handlers.click({}, { stop_propagation() {}, notify() {} });
+  rows = mod.agentWithSubs(parent, 0, view, theme);
+  assert.deepEqual(ids(rows), ["ag-t1", "cc-w1", "cc-w2"]);
+  const fold = find(rows[1], "fold-cc-w1");
+  assert.match(text(fold), /chevron-right\.svg 2/);
+  // Folding a deeper one hides only below it.
+  mod.folded.delete("cc-w1");
+  mod.folded.add("cc-p1");
+  assert.deepEqual(ids(mod.agentWithSubs(parent, 0, view, theme)), ["ag-t1", "cc-w1", "cc-p1", "cc-w2"]);
+});
+
+test("unfolded skips a folded entry's deeper entries, whatever kind they are", () => {
+  const { mod } = agentsView();
+  const e = (address, depth) => ({ t: { address }, lines: Array(depth).fill("├") });
+  const subs = [e("a", 1), e("b", 2), e("c", 3), e("d", 2), e("e", 1)];
+  mod.folded.add("b");
+  const out = mod.unfolded(subs);
+  assert.deepEqual(plain(out.map((o) => o.s.t.address)), ["a", "b", "d", "e"]);
+  assert.deepEqual(plain(out.map((o) => o.below.length)), [3, 1, 0, 0]);
+});
+
+test("a shown Worker shows every step below it, finished ones too, even after a fresh read", async () => {
+  const { meta, tracker } = machine();
+  meta("w1", { description: "Worker 1" });
+  meta("p1", { description: "Plan 1", parentAgentId: "w1", finished: true });
+  meta("i1", { description: "Implement 1", parentAgentId: "w1", finished: true });
+  meta("x1", { description: "Deep 1", parentAgentId: "i1", finished: true });
+  meta("old", { description: "Old worker", finished: true });
+  meta("o1", { description: "Old plan", parentAgentId: "old", finished: true });
+  await tracker.poll(0);
+  assert.deepEqual(states(tracker.list("t1")).sort(), ["Deep 1:done", "Implement 1:done", "Plan 1:done", "Worker 1:running"]);
+});
+
+test("a helper's name shows exactly as Claude Code recorded it, and the row focuses the agent", () => {
+  const { mod, commands } = agentsView();
+  mod.claude.visible.set("t1", [helper("#2190 Plan Writer [2]", null)]);
+  const [, row] = mod.agentWithSubs(parent, 0, view, theme);
+  assert.match(text(row), /#2190 Plan Writer \[2\]/);
+  row.handlers.click();
+  assert.deepEqual(plain(commands), [{ name: "pane.focus", args: { pane: "p-t1" } }]);
 });

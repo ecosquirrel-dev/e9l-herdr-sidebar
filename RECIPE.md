@@ -70,9 +70,16 @@ changes in the expanded list:
 - Under a local Claude Code agent, its Agent-tool helpers hang on the agent's tree,
   before any terminal sub-agents: a bot icon, the helper's description, its
   `agentType` dimmed, then a spinner while running, a check when done, an x when
-  stopped by the user. A finished helper stays 10 minutes after the sidebar saw it
-  end; helpers already over when a terminal is first read stay hidden. Clicking one
-  focuses the agent's pane. The fold chevron counts and folds them with the rest.
+  stopped by the user. Only running helpers and their relatives show: a finished
+  helper goes on the next poll unless a running ancestor or descendant keeps it.
+  Clicking one focuses the agent's pane. The fold chevron counts and folds them with the rest.
+- A helper started by another helper (a Worker's planner, implementer, test writer)
+  hangs under that helper, one tree level deeper per generation, with the tree lines
+  continued. A running Worker shows all its steps, finished ones with a check; a
+  finished helper stays as long as one of its descendants runs; when the Worker ends,
+  its whole branch goes at once. A helper whose starter is not shown hangs on the agent. Every row with entries below it,
+  Claude helper or terminal sub-agent, gets its own fold chevron: folded, it shows the
+  count of everything below it in the most urgent one's color. All start unfolded.
 - Everything else behaves as Better Sidebar's recipe says.
 
 ## Built from
@@ -125,9 +132,11 @@ icon paths), plus:
   is the terminal's `foreground.pid` (else `hc get <t> --json`), then
   `~/.claude/sessions/<pid>.json` for `sessionId` and `cwd`, then
   `~/.claude/projects/<cwd with every non-alphanumeric as "-">/<sessionId>/subagents/*.meta.json`.
-  A meta without `finished` or `stoppedByUser` is running. `fs/promises` has no
-  `stat`, so end times are stamped when a poll sees the change (every 3 s), not
-  read from the files. The poller stays off under `checking()`.
+  A meta without `finished` or `stoppedByUser` is running. A nested helper's meta
+  carries `parentAgentId` (the starter's id without the `agent-` prefix) and
+  `spawnDepth`; the tree is built from `parentAgentId`, not the depth. Every poll
+  (every 3 s) reads every meta file again, ended ones too: a helper resumed with
+  SendMessage loses `finished` and runs again. The poller stays off under `checking()`.
 
 ## Done when
 
@@ -144,4 +153,7 @@ icon paths), plus:
 - Seven or twelve differently named spaces get distinct colors; a rename recolors.
 - A space idle for over a week fades; the shown one never does.
 - A Claude Code agent that starts a helper shows it beneath itself with a spinner
-  within 3 s; once it finishes the row shows a check and goes after 10 minutes.
+  within 3 s; once it finishes the row goes within 3 s, unless it belongs to a
+  Worker that still runs, where it shows a check until the Worker ends.
+- A Worker helper's own helpers show one level under the Worker, and its chevron
+  folds just that branch.

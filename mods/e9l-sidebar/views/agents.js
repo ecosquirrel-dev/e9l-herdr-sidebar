@@ -329,26 +329,26 @@ export class Agents {
       div()
         .self_start()
         .mt(-4)
-        .w(9)
-        .h(17)
-        .mr(4)
+        .w(7)
+        .h(16)
+        .mr(3)
         .flex_none()
         .when(Boolean(l), (el) => el.border_l(1.5).border_color(t.input))
         .when(l === "└" || l === "├", (el) => el.border_b(1.5).rounded_bl(6)),
     );
   }
 
-  subRow(t, s, shown, compact) {
+  subRow(t, s, shown, compact, below = []) {
     const k = s.t;
     const st = kidStatus(k, this.listed);
     const pic = icon(k.program, 14, t.foreground);
     const on = k.address === shown;
     return h_flex()
       .id(`sub-${k.address}`)
-      .pl(39)
+      .pl(15)
       .pr(8)
       .rounded(8)
-      .h(26)
+      .h(24)
       .flex_none()
       .gap(0)
       .items_center()
@@ -369,6 +369,7 @@ export class Agents {
           .text_color(on ? t.foreground : t.muted)
           .child(k.name || k.template || k.program?.name || k.address),
       )
+      .when(below.length > 0, (el) => el.child(this.foldButton(k.address, below, t)))
       .child(this.status(t, { status: st }, compact));
   }
 
@@ -633,24 +634,58 @@ export class Agents {
     if (this.folded.has(a.address)) return [row];
     return [
       row,
-      ...subs.map((s) => (s.claude ? this.claudeRow(t, s, a) : this.subRow(t, s, view.shown, view.byPriority))),
+      ...this.unfolded(subs).map(({ s, below }) =>
+        s.claude ? this.claudeRow(t, s, a, below) : this.subRow(t, s, view.shown, view.byPriority, below),
+      ),
     ];
   }
 
-  // A Claude agent's helpers as tree entries; `more` when terminal sub-agents follow them.
-  // `t` carries the word the fold button colors by: running counts as working.
+  // The tree entries still to draw, each with the entries below it: a folded entry
+  // hides everything deeper until the next entry on its own level or higher.
+  unfolded(subs) {
+    const out = [];
+    for (let i = 0; i < subs.length; i++) {
+      const depth = subs[i].lines.length;
+      let end = i + 1;
+      while (end < subs.length && subs[end].lines.length > depth) end++;
+      out.push({ s: subs[i], below: subs.slice(i + 1, end) });
+      if (this.folded.has(subs[i].t.address)) i = end - 1;
+    }
+    return out;
+  }
+
+  // A Claude agent's helpers as a tree, each under the helper that started it;
+  // `more` when terminal sub-agents follow them. A helper whose starter isn't
+  // shown hangs on the agent itself. `t` carries the address the fold keys by and
+  // the word the fold button colors by: running counts as working.
   claudeSubs(a, more) {
     const list = this.claude?.list(a.address) ?? [];
-    return list.map((c, i) => ({
-      claude: c,
-      t: { address: `cc-${c.id}`, status: c.state === "running" ? "working" : "idle" },
-      lines: [i === list.length - 1 && !more ? "└" : "├"],
-    }));
+    const ids = new Set(list.map((c) => c.id));
+    const kids = new Map();
+    for (const c of list) {
+      const under = ids.has(c.parent) ? c.parent : null;
+      kids.set(under, [...(kids.get(under) ?? []), c]);
+    }
+    const walk = (under, lead, tail) => {
+      const mine = kids.get(under) ?? [];
+      return mine.flatMap((c, i) => {
+        const last = i === mine.length - 1 && !tail;
+        return [
+          {
+            claude: c,
+            t: { address: `cc-${c.id}`, status: c.state === "running" ? "working" : "idle" },
+            lines: [...lead, last ? "└" : "├"],
+          },
+          ...walk(c.id, [...lead, last ? "" : "│"], false),
+        ];
+      });
+    };
+    return walk(null, [], more);
   }
 
   // A Claude helper: what it was asked, quietly its type, and running, done or stopped.
   // It has no terminal, so a click goes to the Claude terminal that started it.
-  claudeRow(t, s, a) {
+  claudeRow(t, s, a, below = []) {
     const c = s.claude;
     const state =
       c.state === "running"
@@ -658,10 +693,10 @@ export class Agents {
         : Icon(c.state === "done" ? "check" : "x", 12).mx(1).text_color(c.state === "done" ? t.done : t.dim);
     return h_flex()
       .id(`cc-${c.id}`)
-      .pl(39)
+      .pl(15)
       .pr(8)
       .rounded(8)
-      .h(26)
+      .h(24)
       .flex_none()
       .gap(0)
       .items_center()
@@ -687,6 +722,7 @@ export class Agents {
           )
           .when(Boolean(c.type), (el) => el.child(this.programName(c.type, t))),
       )
+      .when(below.length > 0, (el) => el.child(this.foldButton(s.t.address, below, t)))
       .child(state);
   }
 
@@ -747,7 +783,7 @@ export class Agents {
       .when(Boolean(machine), (el) =>
         el.child(div().text_size(TEXT.badge).text_color(t.dim).child(machine)),
       )
-      .when(subs.length > 0, (el) => el.child(this.foldButton(a, subs, t)))
+      .when(subs.length > 0, (el) => el.child(this.foldButton(a.address, subs, t)))
       .when(hovered, (el) => el.child(this.pinButton(a, t)))
       .when(!hovered && Boolean(when), (el) =>
         el.child(
@@ -861,13 +897,14 @@ export class Agents {
       .when(view.nested && Boolean(prog) && prog !== name, (el) => el.child(this.programName(prog, t)));
   }
 
-  // The fold chevron; folded, the count too, colored by the most urgent one.
-  foldButton(a, subs, t) {
+  // The fold chevron of the row keyed `key`, over every entry below it; folded,
+  // the count too, colored by the most urgent one.
+  foldButton(key, subs, t) {
     const statuses = subs.map((s) => kidStatus(s.t, this.listed));
     const top = statuses.reduce((m, s) => ((RANK[s] ?? 0) > (RANK[m] ?? 0) ? s : m), null);
-    const open = !this.folded.has(a.address);
+    const open = !this.folded.has(key);
     return div()
-      .id(`fold-${a.address}`)
+      .id(`fold-${key}`)
       .h(18)
       .px(3)
       .gap(3)
@@ -880,7 +917,7 @@ export class Agents {
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_click((_e, cx) => {
         cx.stop_propagation();
-        this.toggleFold(a.address, cx);
+        this.toggleFold(key, cx);
       })
       .child(Icon(`chevron-${open ? "down" : "right"}`, 11))
       .when(!open, (el) => el.child(String(subs.length)));

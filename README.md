@@ -45,7 +45,7 @@ name-seeded colors, a GitHub hover card and a space menu.
 | **Open on GitHub** | Right-click a space to open its repository page |
 | **Quiet spaces fade** | A space without a commit or an agent status change for a week is drawn faded |
 | **Tree view** | `view: "tree"` shows only spaces with their tabs and agents beneath, with no Spaces/Agents switch and no Pinned group |
-| **Claude sub-agents** | Under each Claude Code agent, the helpers it started with the Agent tool: what they were asked, their type, running or done; a finished one stays ten minutes |
+| **Claude sub-agents** | Under each Claude Code agent, the helpers it started with the Agent tool: what they were asked, their type, running or done. Helpers a helper started nest beneath it, and each level folds on its own; a running Worker shows all its steps, and its branch goes when it ends |
 | **Everything from Better Sidebar** | Branches, pull request status, nested worktrees, machines, sorting, pinned agents, the combined Spaces and Agents tabs |
 
 ## Quick start

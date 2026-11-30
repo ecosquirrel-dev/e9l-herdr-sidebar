@@ -6,8 +6,6 @@
 import { terminals, readTextFile, home, hc } from "herdr";
 import * as fs from "fs/promises";
 
-// A finished helper stays this long after the sidebar saw it end, so a glance catches what just finished.
-const CLAUDE_LINGER_MS = 10 * 60000;
 // How long a terminal's foreground pid from `hc get` is trusted before asking again.
 const CLAUDE_PID_TTL_MS = 60000;
 const CLAUDE_META = ".meta.json";
@@ -20,6 +18,29 @@ export function claudeSubagentState(meta) {
   if (meta?.stoppedByUser) return "stopped";
   if (meta?.finished) return "done";
   return "running";
+}
+
+// The helpers to draw: running ones, every ancestor of those, so a finished Worker keeps
+// its still running children on its branch, and every descendant of a drawn helper, so a
+// running Worker shows its finished steps too. A Worker that ends takes its branch with it.
+export function claudeShown(list) {
+  const byId = new Map(list.map((c) => [c.id, c]));
+  const keep = new Set();
+  for (const c of list) {
+    if (c.state !== "running") continue;
+    // A parent chain always ends: each step goes to a helper not kept yet.
+    for (let at = c; at && !keep.has(at.id); at = byId.get(at.parent)) keep.add(at.id);
+  }
+  // Each pass adds at least one helper or stops, so this ends within list.length passes.
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const c of list)
+      if (!keep.has(c.id) && keep.has(c.parent)) {
+        keep.add(c.id);
+        grew = true;
+      }
+  }
+  return list.filter((c) => keep.has(c.id));
 }
 
 const isClaude = (k) =>
@@ -37,11 +58,7 @@ export class ClaudeSubagents {
   constructor() {
     this.visible = new Map(); // terminal address -> helpers shown under it
     this.pids = new Map(); // terminal address -> { pid, at }
-    this.metas = new Map(); // helper key -> meta, only for ended helpers, whose files no longer change
-    this.seenRunning = new Set(); // helpers seen running, so their end gets a time
-    this.ended = new Map(); // helper key -> when the sidebar saw it end (ms)
     this.firstSeen = new Map(); // helper key -> order of first sight, for a stable list
-    this.primed = new Set(); // terminal addresses read at least once
     this.counter = 0;
     this.busy = false;
   }
@@ -61,16 +78,12 @@ export class ClaudeSubagents {
       // A terminal on another machine (`vps/t7`) keeps its files there.
       const live = terminals().filter((k) => k.state === "live" && !String(k.address).includes("/") && isClaude(k));
       for (const k of live) {
-        const shown = (await this.read(k, now, keep)).filter(
-          (c) => c.state === "running" || (c.endedAt !== null && now - c.endedAt < CLAUDE_LINGER_MS),
-        );
+        const shown = claudeShown(await this.read(k, now, keep));
         if (shown.length) next.set(k.address, shown);
       }
-      for (const map of [this.metas, this.ended, this.firstSeen]) for (const key of map.keys()) if (!keep.has(key)) map.delete(key);
-      for (const key of this.seenRunning) if (!keep.has(key)) this.seenRunning.delete(key);
+      for (const key of this.firstSeen.keys()) if (!keep.has(key)) this.firstSeen.delete(key);
       const liveAddresses = new Set(live.map((k) => k.address));
       for (const address of this.pids.keys()) if (!liveAddresses.has(address)) this.pids.delete(address);
-      for (const address of this.primed) if (!liveAddresses.has(address)) this.primed.delete(address);
       const changed = JSON.stringify([...next]) !== JSON.stringify([...this.visible]);
       this.visible = next;
       return changed;
@@ -100,10 +113,7 @@ export class ClaudeSubagents {
     const session = parseJSON(await readTextFile(`${home()}/.claude/sessions/${pid}.json`));
     if (!session?.sessionId || !session.cwd) return [];
     const dir = `${home()}/.claude/projects/${claudeSlug(session.cwd)}/${session.sessionId}/subagents`;
-    // Helpers already over when a terminal is first read stay hidden: the sidebar didn't see them end.
-    // A session without helpers yet has no folder, and still counts as read.
-    const primed = this.primed.has(k.address);
-    this.primed.add(k.address);
+    // A session without helpers yet has no folder.
     let names;
     try {
       names = await fs.readdir(dir);
@@ -113,28 +123,19 @@ export class ClaudeSubagents {
     const out = [];
     for (const name of names.filter((n) => n.endsWith(CLAUDE_META))) {
       const key = `${session.sessionId}/${name.slice(0, -CLAUDE_META.length)}`;
-      let meta = this.metas.get(key);
-      if (!meta) {
-        meta = parseJSON(await readTextFile(`${dir}/${name}`));
-        if (!meta) continue;
-        if (claudeSubagentState(meta) !== "running") this.metas.set(key, meta);
-      }
-      const state = claudeSubagentState(meta);
+      // Read on every poll, ended or not: a resumed helper (SendMessage) turns running again.
+      const meta = parseJSON(await readTextFile(`${dir}/${name}`));
+      if (!meta) continue;
       keep.add(key);
-      if (!this.firstSeen.has(key)) {
-        this.firstSeen.set(key, this.counter++);
-        // New since this terminal was first read and already over: it ran between two polls.
-        if (primed && state !== "running") this.ended.set(key, now);
-      }
-      if (state === "running") this.seenRunning.add(key);
-      else if (this.seenRunning.has(key) && !this.ended.has(key)) this.ended.set(key, now);
+      if (!this.firstSeen.has(key)) this.firstSeen.set(key, this.counter++);
       out.push({
         id: key,
         description: meta.description || meta.name || meta.agentType || "Sub-agent",
         type: meta.agentType ?? null,
         model: meta.model ?? null,
-        state,
-        endedAt: this.ended.get(key) ?? null,
+        // A helper started by another helper names it; the view hangs it under that one.
+        parent: meta.parentAgentId ? `${session.sessionId}/agent-${meta.parentAgentId}` : null,
+        state: claudeSubagentState(meta),
       });
     }
     return out.sort((x, y) => this.firstSeen.get(x.id) - this.firstSeen.get(y.id));
