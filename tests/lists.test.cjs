@@ -305,3 +305,27 @@ test("in the tree view a pinned agent stays beneath its space, with no Pinned gr
   assert.deepEqual(order, ["space-shop", "ag-t1", "ag-t3", "space-docs", "ag-t2"]);
   assert.deepEqual(live.order, ["t1", "t3", "t2"], "next-agent keys follow the drawn order");
 });
+
+test("under its space, a row with a program icon drops the program's name; one without keeps it", async () => {
+  const { mod, live } = await harness({
+    panes: [
+      { pane: "p-t1", terminal: "t1", tab: "a", cwd: "/shop" },
+      { pane: "p-d", terminal: "t4", tab: "d", cwd: "/shop", program: { name: "Node", icon: "icons/node.svg", tint: true } },
+    ],
+  });
+  live.agents[0].program = { name: "Claude Code", icon: "icons/claude.svg", tint: true };
+  const tree = mod.render();
+  assert.doesNotMatch(text(find(tree, "ag-t1")), /Claude Code/, "the icon already says Claude Code");
+  assert.doesNotMatch(text(find(tree, "tab-d")), /Node/, "the icon already says Node");
+  assert.match(text(find(tree, "ag-t3")), /Claude Code/, "without an icon the name stays");
+});
+
+test("under its space an agent row shows no time; the Agents list keeps it", async () => {
+  const { mod, live } = await harness();
+  for (const a of live.agents) a.changed_at = Date.now() - 3 * 60000;
+  const nested = mod.render();
+  assert.doesNotMatch(text(find(nested, "ag-t1")), /\d+m\b/);
+  const { mod: list, live: live2 } = await harness({ tab: "agents" });
+  for (const a of live2.agents) a.changed_at = Date.now() - 3 * 60000;
+  assert.match(text(find(list.render(), "ag-t1")), /\d+m\b/);
+});

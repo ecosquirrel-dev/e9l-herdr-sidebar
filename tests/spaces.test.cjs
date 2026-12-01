@@ -1113,3 +1113,133 @@ test("render replaces a stale renderFrame left by an interrupted pass", () => {
   assert.ok(text(tree).includes("fresh-space"));
   assert.ok(!text(tree).includes("stale-space"));
 });
+
+function mixed(sort) {
+  const h = harness();
+  h.mod.machines = [{ name: "bon14", state: "connected" }];
+  h.mod.hostname = "DESKTOP-4QND90J";
+  h.live.spaces = [
+    { id: "here-old", name: "here-old", folder: "/a", tabs: [tab("t1", 100)] },
+    { id: "there", name: "there", folder: "/b", machine: "bon14", tabs: [tab("t2", 300)] },
+    { id: "here-new", name: "here-new", folder: "/c", tabs: [tab("t3", 200)] },
+  ];
+  for (const sp of h.live.spaces) h.mod.shown.add(sp.id);
+  h.values["spaces.sort"] = sort;
+  return h;
+}
+const drawnIds = (root) => {
+  const out = [];
+  const walk = (n) => {
+    if (n?.id && /^(space-(there|here-new|here-old)|machine-(local|bon14))$/.test(n.id)) out.push(n.id);
+    (n?.nodes ?? []).forEach(walk);
+  };
+  walk(root);
+  return out;
+};
+
+test("Recent with a server lists all machines' spaces newest first, then the machine headers", () => {
+  const h = mixed("recent");
+  assert.deepEqual(drawnIds(h.mod.render()), [
+    "space-there",
+    "space-here-new",
+    "space-here-old",
+    "machine-local",
+    "machine-bon14",
+  ]);
+});
+
+test("Recent names each space's machine at the right: the host name here, the server's name there", () => {
+  const h = mixed("recent");
+  const root = h.mod.render();
+  assert.match(text(find(root, "space-machine-here-new")), /DESKTOP-4QND90J/);
+  assert.match(text(find(root, "space-machine-there")), /bon14/);
+  h.mod.hostname = null;
+  assert.match(text(find(h.mod.render(), "space-machine-here-new")), /local/, "no host name yet says local");
+});
+
+test("Manual and Name keep a block per machine, without machine chips", () => {
+  for (const sort of ["manual", "name"]) {
+    const root = mixed(sort).mod.render();
+    const drawn = drawnIds(root);
+    assert.equal(drawn[0], "machine-local", sort);
+    assert.ok(drawn.indexOf("machine-bon14") < drawn.indexOf("space-there"), sort);
+    assert.equal(find(root, "space-machine-there"), undefined, sort);
+  }
+});
+
+test("a folded machine's spaces leave the Recent list, its header stays", () => {
+  const h = mixed("recent");
+  h.mod.folded.add("bon14");
+  const drawn = drawnIds(h.mod.render());
+  assert.equal(drawn.includes("space-there"), false);
+  assert.ok(drawn.includes("machine-bon14"));
+});
+
+test("the host name is asked once, and only once a server is known", async () => {
+  const none = harness();
+  await none.flush();
+  assert.equal(none.calls.some((c) => c.cmd === "hostname"), false, "no server, no host name");
+  const h = harness({}, { hc: async () => result('{"machines":[{"name":"bon14","state":"connected"}]}') });
+  await h.flush();
+  h.mod.refreshMachines(h.cx);
+  await h.flush();
+  assert.equal(h.calls.filter((c) => c.cmd === "hostname").length, 1);
+});
+
+function iconed(stored = {}) {
+  const h = harness(stored);
+  h.live.machines = [{ name: null, layout: "ready" }];
+  h.live.spaces = [
+    { id: "old", name: "old", folder: "/old", tabs: [] },
+    { id: "home", name: "~", folder: "/home", tabs: [] },
+  ];
+  return h;
+}
+const known = (h) => JSON.parse(h.stored["spaces.known"]);
+
+test("the first look at a machine records its spaces without giving them icons", () => {
+  const h = iconed();
+  h.mod.updateIcons(h.live.spaces, h.live.machines);
+  assert.equal(h.values["space.icons"], undefined);
+  assert.deepEqual(known(h), { "": ["old"] });
+});
+
+test("a space new on a known machine gets a random icon from the pool; older ones stay as they are", () => {
+  const h = iconed();
+  h.mod.updateIcons(h.live.spaces, h.live.machines);
+  h.live.spaces.push({ id: "new", name: "new", folder: "/new", tabs: [] });
+  h.mod.updateIcons(h.live.spaces, h.live.machines);
+  const icons = h.values["space.icons"];
+  assert.deepEqual(Object.keys(icons), ["new"]);
+  assert.ok(vm.runInContext("RANDOM_ICONS", h.context).includes(icons.new));
+  h.mod.updateIcons(h.live.spaces, h.live.machines);
+  assert.deepEqual(Object.keys(h.values["space.icons"]), ["new"], "asked once per space");
+});
+
+test("a new space keeps an icon picked already, and takes one no other space shows", () => {
+  const h = iconed();
+  h.mod.updateIcons(h.live.spaces, h.live.machines);
+  const pool = vm.runInContext("RANDOM_ICONS", h.context);
+  h.values["space.icons"] = Object.fromEntries(pool.slice(1).map((n, i) => [`x${i}`, n]));
+  h.values["space.icons"].picked = "rocket";
+  h.live.spaces.push({ id: "picked", name: "p", folder: "/p", tabs: [] }, { id: "new", name: "n", folder: "/n", tabs: [] });
+  h.mod.updateIcons(h.live.spaces, h.live.machines);
+  assert.equal(h.values["space.icons"].picked, "rocket");
+  assert.equal(h.values["space.icons"].new, pool[0], "the one icon still free");
+});
+
+test("a machine that comes back empty doesn't make its spaces new, and a loading one is skipped", () => {
+  const h = iconed();
+  h.mod.updateIcons(h.live.spaces, h.live.machines);
+  h.mod.updateIcons([], h.live.machines);
+  h.mod.updateIcons(h.live.spaces, h.live.machines);
+  assert.equal(h.values["space.icons"], undefined);
+  h.mod.updateIcons([{ id: "far", name: "far", folder: "/f", machine: "bon14", tabs: [] }], [{ name: "bon14", layout: "loading" }]);
+  assert.equal(known(h).bon14, undefined);
+});
+
+test("every random icon is a Phosphor icon the mod ships", () => {
+  const h = harness();
+  for (const name of vm.runInContext("RANDOM_ICONS", h.context))
+    assert.ok(fs.existsSync(path.join(runtime, "phosphor", `${name}.svg`)), name);
+});

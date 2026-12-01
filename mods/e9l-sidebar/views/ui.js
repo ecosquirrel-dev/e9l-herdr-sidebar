@@ -14,7 +14,9 @@ export const TEXT = {
   label: 11.5,
   small: 12,
   menu: 12.8,
-  body: 13,
+  body: 14,
+  // Sub-agent rows, a step under body so they read as belonging to their agent.
+  subRow: 13.5,
 };
 const RADIUS = { small: 4, control: 6, row: 7 };
 export const SIZE = { group: 30, menu: 31, row: 28, icon: 26, iconSmall: 20 };

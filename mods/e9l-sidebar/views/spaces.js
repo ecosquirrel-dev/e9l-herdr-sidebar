@@ -12,6 +12,7 @@ import {
   run,
   openOverlay,
   hc,
+  exec,
   theme,
   shared,
   setShared,
@@ -56,6 +57,29 @@ const CLICK_MS = 1000;
 // A space with no activity for a week is drawn faded.
 const STALE_MS = 7 * 86400000;
 const STALE_OPACITY = 0.45;
+// Alpha of a space frame's fill: about 6%, enough to set the frame off the sidebar.
+const FRAME_FILL_ALPHA = "10";
+// Widest a machine chip grows before its name is cut: room for a Windows host name.
+const MACHINE_CHIP_MAX = 120;
+// Widest a space name grows beside a machine chip: a long name still leaves the chip its icon.
+const NAME_BESIDE_CHIP_MAX = 150;
+// Phosphor icons a new space draws from: recognisable things, no arrows, letters, digits
+// or brand logos, which read poorly as a space's mark.
+const RANDOM_ICONS = [
+  "acorn", "airplane", "alien", "anchor", "atom", "avocado", "axe", "backpack", "balloon",
+  "barn", "basketball", "beach-ball", "bicycle", "bird", "boat", "bone", "book", "brain",
+  "bread", "bridge", "briefcase", "bug", "butterfly", "cactus", "cake", "calculator",
+  "campfire", "carrot", "castle-turret", "cat", "cherries", "chef-hat", "cloud", "clover",
+  "coffee", "compass", "cookie", "cow", "crown", "cube", "database", "diamond", "dog",
+  "drone", "egg", "factory", "feather", "fire", "fish", "flask", "flower", "flower-lotus",
+  "flying-saucer", "game-controller", "gear", "ghost", "gift", "globe", "guitar", "hammer",
+  "headphones", "heart", "horse", "hourglass", "ice-cream", "island", "key", "lamp", "leaf",
+  "lighthouse", "lightning", "magnet", "map-trifold", "medal", "meteor", "microscope",
+  "moon", "mountains", "orange", "package", "palette", "paper-plane", "pizza", "planet",
+  "plant", "popcorn", "puzzle-piece", "rabbit", "rainbow", "robot", "rocket", "sailboat",
+  "shield", "snowflake", "sparkle", "star", "sun", "sword", "target", "tent", "test-tube",
+  "tornado", "trophy", "tree", "tree-palm", "truck", "umbrella", "wind", "windmill", "wrench",
+];
 
 // Space colors come from twelve hues 30 degrees apart. Saturation 32% keeps them muted;
 // lightness 44% keeps white text on the avatar readable across the whole color wheel.
@@ -207,6 +231,7 @@ export class Spaces {
     const now = Date.now();
     const sp = spaces();
     this.updateColors(sp);
+    this.updateIcons(sp);
     for (const s of sp) if (!this.shown.has(s.id)) this.born[s.id] ??= now;
     const ps = panes();
     this.publishParents(sp, ps);
@@ -317,12 +342,31 @@ export class Spaces {
     return [key, ...(repo ? [...keys].filter((k) => this.git[k]?.repo === repo) : [])];
   }
 
+  // This computer's host name, for the machine chip of its spaces, asked once and only when
+  // a server is known, since only then do chips show. Without it the chip says "local".
+  loadHostname(cx) {
+    if (this.hostname !== undefined) return;
+    this.hostname = null;
+    cx.spawn(async (cx) => {
+      try {
+        const r = await exec("hostname", []);
+        const name = r.code === 0 ? r.stdout.trim() : "";
+        if (!name) return;
+        this.hostname = name;
+        cx.notify();
+      } catch {
+        // No host name: the chip keeps "local".
+      }
+    });
+  }
+
   refreshMachines(cx) {
     cx.spawn(async (cx) => {
       try {
         const r = await hc(["machine", "ls", "--json"]);
         if (r.code === 0)
           this.machines = (JSON.parse(r.stdout).machines ?? []).filter((m) => !m.temporary);
+        if (this.machines.length) this.loadHostname(cx);
       } catch {
         // Keep the last machine list if core is temporarily unavailable.
       }
@@ -595,10 +639,14 @@ export class Spaces {
     // and its rows are one child of the list, so scrolling to it brings in all of them.
     // Each space sits in its own rounded frame. A main space and its worktrees share one
     // frame: the main opens it, the last worktree closes it, so the tree rail runs through.
+    // The frame's fill is the foreground at low alpha, so it stands off the sidebar in any
+    // theme, also when every surface color is overridden to the same value.
+    const fill = /^#[0-9a-f]{6}$/i.test(t.foreground) ? `${t.foreground}${FRAME_FILL_ALPHA}` : t.hover;
     const frame = (el, r) => {
       const opens = !r.tree;
       const closes = r.tree ? r.tree.startsWith("└") : !r.kids;
       return el
+        .bg(fill)
         .border_l(1)
         .border_r(1)
         .border_color(t.border)
@@ -626,10 +674,26 @@ export class Spaces {
         ...Object.keys(this.reconnecting),
       ]),
     ].sort();
+    // Recent with more than one machine: one list over all of them, newest first, each space
+    // naming its machine; the machine headers, logins and New space rows follow below it.
+    const sort = (this.renderFrame?.sort ?? spaceSortOf()).id;
+    this.machineChips = sort === "recent" && remote.length > 0 && !collapsed;
     if (!remote.length) {
       return this.machineLoading(null) && !rows.length
         ? [this.loadingRow(null, t, collapsed)]
         : rows.flatMap(draw);
+    }
+    if (this.machineChips) {
+      const listed = rows.filter((r) => !this.folded.has(r.w.machine ?? null));
+      const below = [null, ...remote].flatMap((m, n) => {
+        let head = this.machineHeader(m, t, collapsed);
+        if (n === 0) head = head.mt(2).border_t(1).border_color(t.border);
+        const login = this.loginRow(m, t);
+        const items = login ? [head, login] : [head];
+        if (this.folded.has(m) || rows.some((r) => (r.w.machine ?? null) === m)) return items;
+        return [...items, this.machineLoading(m) ? this.loadingRow(m, t, collapsed) : this.newSpaceRow(m, t, collapsed)];
+      });
+      return [...listed.flatMap(draw), ...below];
     }
     return [null, ...remote].flatMap((m) => {
       const head = this.machineHeader(m, t, collapsed);
@@ -901,11 +965,13 @@ export class Spaces {
   // The right end of a name row: the branch unless it's the usual one or repeats the
   // name, and on the selected space how far it is from its remote.
   // The branch, quietly beside the name. main, master and the space's own name go without saying.
-  branchName(g, name, t) {
+  // With a machine chip, the chip takes the free space and the branch only its own width.
+  branchName(g, name, t, fill = true) {
     const branch = g?.branch === "(detached)" ? "detached" : (g?.branch ?? "detached");
     const shown = g && !USUAL_BRANCHES.has(branch) && branch !== name;
     return div()
-      .flex_1()
+      .when(fill, (el) => el.flex_1())
+      .when(!fill, (el) => el.flex_initial())
       .min_w(0)
       .truncate()
       .text_size(TEXT.caption)
@@ -1126,16 +1192,46 @@ export class Spaces {
   }
 
   rowTitle(w, g, tree, t) {
+    // A worktree shares its main space's machine, so only the main row names it.
+    const chip = Boolean(this.machineChips) && !tree;
     return h_flex()
       .gap(9)
       .items_center()
       .when(Boolean(tree), (el) => el.when(!this.under, (e) => e.pl(22)).child(Icon("branch", 13).text_color(t.dim)))
       .when(!tree, (el) => el.child(this.avatar(w, t)))
+      // Beside a machine chip the name keeps its width up to a cap and the chip gives way first.
       .child(
-        div().flex_initial().min_w(48).truncate().tooltip(w.name).font_bold().text_color(t.foreground).child(w.name),
+        div()
+          .when(!chip, (el) => el.flex_initial())
+          .when(chip, (el) => el.flex_none().max_w(NAME_BESIDE_CHIP_MAX))
+          .min_w(48)
+          .truncate()
+          .tooltip(w.name)
+          .font_bold()
+          .text_color(t.foreground)
+          .child(w.name),
       )
-      .child(this.branchName(g, w.name, t))
+      .when(chip, (el) => el.child(div().flex_1()).child(this.machineChip(w, t)))
+      .child(this.branchName(g, w.name, t, !chip))
       .child(this.gitTail(g, w.active, t, w));
+  }
+
+  // The machine a space runs on, right-aligned before its branch: this computer by its
+  // host name and dimmed, a server by its name and a little brighter.
+  machineChip(w, t) {
+    const m = w.machine ?? null;
+    const color = m ? t.muted : t.dim;
+    return h_flex()
+      .id(`space-machine-${w.id}`)
+      .flex_initial()
+      .min_w(0)
+      .max_w(MACHINE_CHIP_MAX)
+      .gap(4)
+      .items_center()
+      .text_size(TEXT.caption)
+      .text_color(color)
+      .child(Icon(m ? "server" : "monitor", 12).text_color(color))
+      .child(div().min_w(0).truncate().child(m ?? this.hostname ?? "local"));
   }
 
   avatar(w, t) {
@@ -1188,6 +1284,49 @@ export class Spaces {
       Object.keys(current).length === Object.keys(want).length &&
       Object.entries(want).every(([id, c]) => current[id] === c);
     if (!same) setShared("space.colors", want);
+  }
+
+  // A space that appears on a machine already known gets a random icon from RANDOM_ICONS,
+  // one no other space shows while any is left. The first look at a machine only records
+  // its spaces, so spaces that were there before keep their initial. Known ids only grow:
+  // a machine that comes back empty for a moment doesn't make its spaces new.
+  updateIcons(sp, ms = machines()) {
+    let seen;
+    try {
+      seen = JSON.parse(localStorage.getItem("spaces.known") ?? "{}") ?? {};
+    } catch {
+      seen = {};
+    }
+    const icons = shared("space.icons") ?? {};
+    const used = new Set(Object.values(icons));
+    const add = {};
+    let dirty = false;
+    for (const m of ms) {
+      if (m.layout !== "ready") continue;
+      const key = m.name ?? "";
+      const ids = sp.filter((s) => (s.machine ?? null) === (m.name ?? null) && s.name !== "~").map((s) => s.id);
+      const had = seen[key];
+      const fresh = ids.filter((id) => !had?.includes(id));
+      if (had) {
+        for (const id of fresh) {
+          if (icons[id]) continue;
+          const free = RANDOM_ICONS.filter((n) => !used.has(n));
+          const pool = free.length ? free : RANDOM_ICONS;
+          add[id] = pool[Math.floor(Math.random() * pool.length)];
+          used.add(add[id]);
+        }
+      }
+      if (!had || fresh.length) {
+        seen[key] = [...(had ?? []), ...fresh];
+        dirty = true;
+      }
+    }
+    if (dirty) {
+      try {
+        localStorage.setItem("spaces.known", JSON.stringify(seen));
+      } catch {}
+    }
+    if (Object.keys(add).length) setShared("space.icons", { ...icons, ...add });
   }
 
   collapsed() {

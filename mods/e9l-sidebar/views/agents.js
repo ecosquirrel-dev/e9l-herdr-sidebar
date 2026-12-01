@@ -131,6 +131,10 @@ function duration(ms) {
   return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`;
 }
 
+// Height of an agent or tab row under its space: tighter than the Agents list's 30, so a
+// space's rows read as one block.
+const NESTED_ROW_HEIGHT = 24;
+
 // The agent's icon from the app's program table: a one-color glyph or a picture.
 function icon(p, size, color) {
   if (!p?.icon) return null;
@@ -352,7 +356,7 @@ export class Agents {
       .flex_none()
       .gap(0)
       .items_center()
-      .text_size(12.5)
+      .text_size(TEXT.subRow)
       .when(on, (el) => el.bg(t.raised))
       .hover((s) => s.bg(t.hover))
       .on_click(() =>
@@ -700,7 +704,7 @@ export class Agents {
       .flex_none()
       .gap(0)
       .items_center()
-      .text_size(12.5)
+      .text_size(TEXT.subRow)
       .cursor_pointer()
       .hover((st) => st.bg(t.hover))
       .tooltip([c.type, c.model].filter(Boolean).join(" · ") || "Claude sub-agent")
@@ -764,7 +768,7 @@ export class Agents {
     return h_flex()
       .id(`ag-${a.address}`)
       .px(8)
-      .h(30)
+      .h(view.nested ? NESTED_ROW_HEIGHT : 30)
       .flex_none()
       .rounded(8)
       .items_center()
@@ -779,13 +783,14 @@ export class Agents {
       })
       .on_click(() => run("pane.focus", { pane: a.pane }))
       .when(Boolean(pic), (el) => el.child(this.agentIcon(a, pic, subs)))
-      .child(this.agentName(a, view, t))
+      .child(this.agentName(a, view, t, pic))
       .when(Boolean(machine), (el) =>
         el.child(div().text_size(TEXT.badge).text_color(t.dim).child(machine)),
       )
       .when(subs.length > 0, (el) => el.child(this.foldButton(a.address, subs, t)))
       .when(hovered, (el) => el.child(this.pinButton(a, t)))
-      .when(!hovered && Boolean(when), (el) =>
+      // How long ago, in the Agents list only; under its space the row stays short.
+      .when(!hovered && !view.nested && Boolean(when), (el) =>
         el.child(
           div()
             .flex_none()
@@ -819,7 +824,7 @@ export class Agents {
     return h_flex()
       .id(`tab-${tab.id}`)
       .px(8)
-      .h(30)
+      .h(NESTED_ROW_HEIGHT)
       .flex_none()
       .rounded(8)
       .items_center()
@@ -839,7 +844,8 @@ export class Agents {
           .gap(5)
           .items_center()
           .child(div().min_w(0).truncate().text_color(lit ? t.foreground : t.muted).child(name))
-          .when(Boolean(prog) && prog !== name, (el) => el.child(this.programName(prog, t))),
+          // The icon names the program; only a tab without one spells it out.
+          .when(!pic && Boolean(prog) && prog !== name, (el) => el.child(this.programName(prog, t))),
       );
   }
 
@@ -869,8 +875,9 @@ export class Agents {
     return this.nameBy === "title" ? clean(a.title) || tab : tab;
   }
 
-  // The row's name, then quietly its space; nested under its space's row, its program.
-  agentName(a, view, t) {
+  // The row's name, then quietly its space; nested under its space's row, its program, but
+  // only when no icon already names it.
+  agentName(a, view, t, pic = null) {
     const label = view.label(a);
     const namesSpace = !view.nested;
     const name = this.rowName(a, label);
@@ -894,7 +901,7 @@ export class Agents {
         el.child(div().flex_1().min_w(0).truncate().text_size(TEXT.caption).text_color(t.dim).child(a.space_name)),
       )
       // Under its space, the program instead.
-      .when(view.nested && Boolean(prog) && prog !== name, (el) => el.child(this.programName(prog, t)));
+      .when(view.nested && !pic && Boolean(prog) && prog !== name, (el) => el.child(this.programName(prog, t)));
   }
 
   // The fold chevron of the row keyed `key`, over every entry below it; folded,

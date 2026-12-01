@@ -39,7 +39,9 @@ name-seeded colors, a GitHub hover card and a space menu.
 | | |
 |---|---|
 | **Framed spaces** | Each space sits in a rounded frame together with its tabs and agents; a main checkout shares its frame with its worktrees |
-| **Phosphor icons** | Right-click a space, **Choose icon…**, search 1512 Phosphor icons and pick one; the initial comes back with **Use initial** |
+| **Phosphor icons** | Right-click a space, **Choose icon…**, search 1512 Phosphor icons and pick one; the initial comes back with **Use initial**. A new space gets a random one |
+| **Recent across machines** | Sorted by Recent, spaces of every machine share one list, newest first; each names its machine at the right, this computer by its host name. The machine headers follow below |
+| **Quiet rows** | Under a space, agent and tab rows sit tighter and leave out the time and the program name the icon already shows |
 | **Seeded colors** | A space's muted color follows from its name: the same on every machine, twelve distinct hues, a rename recolors it |
 | **Hover card** | Rest on a space to see its GitHub repository, branch, ahead/behind and changed files, the latest release, open issues and PRs, and 14 days of commits in the space's color |
 | **Open on GitHub** | Right-click a space to open its repository page |
@@ -161,7 +163,11 @@ flowchart LR
   show them too.
 - **Icons.** The choice is kept in Herdr's shared state as `space.icons`, per
   machine. The icons are the regular weight of Phosphor Icons, bundled in
-  `mods/e9l-sidebar/phosphor/`.
+  `mods/e9l-sidebar/phosphor/`. A space that appears on a machine the sidebar
+  already knows gets a random icon from `RANDOM_ICONS` in `views/spaces.js`,
+  one no other space shows while any is left; the first look at a machine only
+  records its spaces (local storage `spaces.known`), so older ones keep their
+  initial.
 - **Stale spaces.** A space fades when both its last commit and the last
   status change of its tabs are older than seven days. The shown space and a
   space with no known time never fade.
