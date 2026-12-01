@@ -129,14 +129,11 @@ test("combined off puts spaces above agents, without tabs", async () => {
   assert.equal(find(root, "space-agents-shop"), undefined);
 });
 
-test("in Spaces a pinned agent sits above every space", async () => {
+test("in Spaces a pinned agent stays beneath its space", async () => {
   const { mod, live } = await harness();
   live.agents.find((a) => a.address === "t3").pinned = true;
-  const drawn = ids(mod.render()).filter((id) => /^ag-t\d$/.test(id));
-  assert.deepEqual(drawn, ["ag-t3", "ag-t1", "ag-t2"]);
   const order = ids(mod.render()).filter((id) => /^(space-(shop|docs)|ag-t\d)$/.test(id));
-  assert.deepEqual(order, ["ag-t3", "space-shop", "ag-t1", "space-docs", "ag-t2"]);
-
+  assert.deepEqual(order, ["space-shop", "ag-t1", "ag-t3", "space-docs", "ag-t2"]);
 });
 
 test("a mod's tab shows its pane's own published icon before the mod's, in colour when it says so", async () => {

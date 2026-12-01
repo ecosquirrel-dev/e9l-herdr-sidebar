@@ -31,15 +31,17 @@ import { phosphorIcon } from "./icon-picker.js";
 import { TEXT, Icon, IconButton, Badge, Rail, Menu, MenuLabel, MenuOption } from "./ui.js";
 
 // How the spaces list is ordered, picked from the menu beside New space and kept in shared
-// state like the agents' sort. Manual is Herdr's own order, the one dragging changes.
+// state like the agents' sort. Manual is Herdr's own order, the one dragging changes. Until
+// someone picks one, the list is Recent.
 const SPACE_SORTS = [
   { id: "manual", label: "Manual", icon: "grip-vertical" },
   { id: "recent", label: "Recent", icon: "clock" },
   { id: "name", label: "Name", icon: "arrow-down-a-z" },
 ];
+const DEFAULT_SPACE_SORT = SPACE_SORTS.find((s) => s.id === "recent");
 const spaceSortOf = () => {
   const id = shared("spaces.sort");
-  return SPACE_SORTS.find((s) => s.id === id) ?? SPACE_SORTS[0];
+  return SPACE_SORTS.find((s) => s.id === id) ?? DEFAULT_SPACE_SORT;
 };
 
 const USUAL_BRANCHES = new Set(["main", "master"]);
@@ -182,6 +184,8 @@ export class Spaces {
     this.clickedAt = -Infinity;
     this.sortOpen = false;
     this.sortFocus = cx.focus_handle();
+    this.newOpen = false;
+    this.newFocus = cx.focus_handle();
     // Each tab's last state and when it changed (ms), kept across restarts, for Recent.
     try {
       this.changed = JSON.parse(localStorage.getItem("spaces.changed") ?? "{}");
@@ -675,7 +679,7 @@ export class Spaces {
       ]),
     ].sort();
     // Recent with more than one machine: one list over all of them, newest first, each space
-    // naming its machine; the machine headers, logins and New space rows follow below it.
+    // naming its machine.
     const sort = (this.renderFrame?.sort ?? spaceSortOf()).id;
     this.machineChips = sort === "recent" && remote.length > 0 && !collapsed;
     if (!remote.length) {
@@ -683,17 +687,22 @@ export class Spaces {
         ? [this.loadingRow(null, t, collapsed)]
         : rows.flatMap(draw);
     }
+    // No machine headers here: the + above makes a space on any machine. A server shows only
+    // when it holds spaces in the list and needs a hand (a login, a rebuild, a lost
+    // connection), so servers set up but not in use never lengthen the list. Folding is a
+    // header's, so it doesn't apply.
     if (this.machineChips) {
-      const listed = rows.filter((r) => !this.folded.has(r.w.machine ?? null));
-      const below = [null, ...remote].flatMap((m, n) => {
-        let head = this.machineHeader(m, t, collapsed);
-        if (n === 0) head = head.mt(2).border_t(1).border_color(t.border);
-        const login = this.loginRow(m, t);
-        const items = login ? [head, login] : [head];
-        if (this.folded.has(m) || rows.some((r) => (r.w.machine ?? null) === m)) return items;
-        return [...items, this.machineLoading(m) ? this.loadingRow(m, t, collapsed) : this.newSpaceRow(m, t, collapsed)];
-      });
-      return [...listed.flatMap(draw), ...below];
+      const inUse = new Set(rows.map((r) => r.w.machine).filter(Boolean));
+      const below = remote
+        .filter((m) => inUse.has(m) || m in this.reconnecting)
+        .filter((m) => this.needsHand(m))
+        .flatMap((m, n) => {
+          let head = this.machineHeader(m, t, collapsed);
+          if (n === 0) head = head.mt(2).border_t(1).border_color(t.border);
+          const login = this.loginRow(m, t);
+          return login ? [head, login] : [head];
+        });
+      return [...rows.flatMap(draw), ...below];
     }
     return [null, ...remote].flatMap((m) => {
       const head = this.machineHeader(m, t, collapsed);
@@ -707,6 +716,18 @@ export class Spaces {
         : this.newSpaceRow(m, t, collapsed);
       return [...items, placeholder];
     });
+  }
+
+  // A server that can't serve its spaces as it is: not connected, rebuilt, or waiting for a
+  // login or a reconnect.
+  needsHand(m) {
+    const machine = this.machines.find((k) => k.name === m);
+    return (
+      machine?.state !== "connected" ||
+      this.rebuilt(machine) ||
+      Boolean(this.reconnecting[m]) ||
+      Boolean(this.loginCommand(m))
+    );
   }
 
   machineLoading(m) {
@@ -1407,14 +1428,36 @@ export class Spaces {
     if (wasCollapsed !== this.width < 160) cx.notify();
   }
 
+  // With no server set up, + makes a space here. With servers it asks where: this computer
+  // or a server, each with its state when it isn't connected. A server waiting for a login
+  // opens Settings > Machines instead.
   newSpaceButton() {
-    return IconButton({
-      id: "space-new",
-      icon: "plus",
-      label: "New space",
-      iconSize: 14,
-      muted: true,
-      onClick: () => run("space.new"),
+    const button = (onClick) =>
+      IconButton({ id: "space-new", icon: "plus", label: "New space", iconSize: 14, muted: true, onClick });
+    if (!this.machines.length) return button(() => run("space.new", { machine: "" }));
+    const make = (m) => (cx) => {
+      this.newOpen = false;
+      if (m && this.loginCommand(m)) run("app.settings", { section: "machines" });
+      else run("space.new", { machine: m ?? "" });
+      cx.notify();
+    };
+    const state = (k) => (k.state === "connected" ? "" : ` · ${k.state.replace(/_/g, " ")}`);
+    return Menu({
+      id: "space-new-menu",
+      open: this.newOpen,
+      focus: this.newFocus,
+      onOpenChange: (open, cx) => {
+        this.newOpen = open;
+        cx.notify();
+      },
+      trigger: button(undefined),
+      children: [
+        MenuLabel("New space on"),
+        MenuOption({ id: "space-new-local", icon: "monitor", label: this.hostname || "This computer", onClick: make(null) }),
+        ...this.machines.map((k) =>
+          MenuOption({ id: `space-new-${k.name}`, icon: "server", label: `${k.name}${state(k)}`, onClick: make(k.name) }),
+        ),
+      ],
     });
   }
 

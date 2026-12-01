@@ -180,15 +180,6 @@ export class Agents {
       this.changed = {};
     }
     if (!this.changed || typeof this.changed !== "object" || Array.isArray(this.changed)) this.changed = {};
-    // Pins kept by this mod before Herdr kept them with the terminal: they are
-    // handed over once, then the core holds them.
-    try {
-      this.pendingPins = JSON.parse(localStorage.getItem("pins") ?? "[]");
-    } catch {
-      this.pendingPins = [];
-    }
-    if (!Array.isArray(this.pendingPins)) this.pendingPins = [];
-    this.migratingPins = new Set();
     this.nameBy = DEFAULT_SETTINGS.agent_name;
     cx.timer.every(30000, (cx) => cx.notify());
     // Claude Code's own helpers live in files, not terminals: read them every few seconds.
@@ -226,26 +217,6 @@ export class Agents {
     for (const [k, c] of Object.entries(this.changed))
       if (!listed.has(k) && now - c.at > 30 * 86400000) delete this.changed[k];
     localStorage.setItem("changed", JSON.stringify(this.changed));
-  }
-
-  // Hands the pins this mod kept over to the core, which keeps them with the
-  // terminal: every Herdr client shows them, and they end with the agent.
-  migratePins(all) {
-    const listed = new Map(all.filter((t) => t.state === "live").map((t) => [t.address, t]));
-    const pending = this.pendingPins.filter((address) => {
-      const terminal = listed.get(address);
-      if (!terminal) return true;
-      if (terminal.labels?.["herdr.pinned"]) return false;
-      if (!this.migratingPins.has(address)) {
-        this.migratingPins.add(address);
-        run("terminal.pin", { terminal: address, pinned: true });
-      }
-      return true;
-    });
-    if (pending.length === this.pendingPins.length) return;
-    this.pendingPins = pending;
-    if (pending.length) localStorage.setItem("pins", JSON.stringify(pending));
-    else localStorage.removeItem("pins");
   }
 
   since(a) {
@@ -466,20 +437,17 @@ export class Agents {
     const unordered = agents();
     this.listed = new Map(unordered.map((a) => [a.address, a.status]));
     this.track(unordered, now);
-    this.migratePins(all);
     // A kept sub-agent (one with a pane) is in agents() too: where a tree shows
-    // it, it gets no row of its own, unless it's pinned.
+    // it, it gets no row of its own.
     const childrenByParent = this.liveChildrenMap(all);
     const nested = new Set(
       unordered.flatMap((a) => this.tree(all, a.address, [], childrenByParent).map((s) => s.t.address)),
     );
-    const shown = unordered.filter((a) => a.pinned || !nested.has(a.address));
+    const shown = unordered.filter((a) => !nested.has(a.address));
 
     const byPriority = sort.id === "priority";
     const urgency = this.urgencies(shown, all, childrenByParent);
     const ordered = byPriority ? this.byUrgency(shown, urgency) : shown;
-    const pinned = ordered.filter((a) => a.pinned);
-    const unpinned = ordered.filter((a) => !a.pinned);
 
     const sp = spaces();
     const tabById = new Map();
@@ -502,8 +470,7 @@ export class Agents {
     for (const a of shown) tabCounts.set(a.tab, (tabCounts.get(a.tab) ?? 0) + 1);
     const label = agentLabel(paneByTab, tabCounts, tabById);
     const groupOf = grouping(sort.id, label);
-    const rest = groupOf ? gatherGroups(unpinned, groupOf, sort.id) : unpinned;
-    const list = [...pinned, ...rest];
+    const list = groupOf ? gatherGroups(ordered, groupOf, sort.id) : ordered;
     const focus = focused();
     return {
       sort,
@@ -521,7 +488,7 @@ export class Agents {
       shownTab: focus?.tab,
       list,
       label,
-      groups: this.makeGroups(pinned, rest, groupOf, byPriority, urgency),
+      groups: this.makeGroups(list, groupOf, byPriority, urgency),
     };
   }
 
@@ -541,11 +508,9 @@ export class Agents {
 
   // Groups in list order: spaces (grouped) or priority sections. Agents of a
   // space are next to each other in agents(), so neighbours make a group.
-  makeGroups(pinned, rest, groupOf, byPriority, urgency) {
-    const groups = pinned.length
-      ? [{ id: "pinned", label: "Pinned", status: null, members: pinned }]
-      : [];
-    for (const a of rest) {
+  makeGroups(list, groupOf, byPriority, urgency) {
+    const groups = [];
+    for (const a of list) {
       const rank = urgency.get(a.address) || RANK.idle;
       const group = groupOf ? groupOf(a) : { id: `sec-${rank}`, label: SECTION[rank] };
       if (groups.at(-1)?.id === group.id) groups.at(-1).members.push(a);
@@ -788,7 +753,6 @@ export class Agents {
         el.child(div().text_size(TEXT.badge).text_color(t.dim).child(machine)),
       )
       .when(subs.length > 0, (el) => el.child(this.foldButton(a.address, subs, t)))
-      .when(hovered, (el) => el.child(this.pinButton(a, t)))
       // How long ago, in the Agents list only; under its space the row stays short.
       .when(!hovered && !view.nested && Boolean(when), (el) =>
         el.child(
@@ -799,7 +763,7 @@ export class Agents {
             .child(duration(view.now - when)),
         ),
       )
-      .child(this.status(t, a, view.byPriority && !a.pinned));
+      .child(this.status(t, a, view.byPriority));
   }
 
   // A tab with no agent, under its space in the lists view: its program and its name.
@@ -928,26 +892,5 @@ export class Agents {
       })
       .child(Icon(`chevron-${open ? "down" : "right"}`, 11))
       .when(!open, (el) => el.child(String(subs.length)));
-  }
-
-  pinButton(a, t) {
-    const pinned = a.pinned;
-    return div()
-      .id(`pin-${a.address}`)
-      .flex_none()
-      .p(2)
-      .rounded(4)
-      .text_color(t.dim)
-      .cursor_pointer()
-      .hover((s) => s.bg(t.hover).text_color(t.foreground))
-      .tooltip(pinned ? "Unpin" : "Pin to the top")
-      .on_click((_e, cx) => {
-        cx.stop_propagation();
-        run("terminal.pin", { terminal: a.address, pinned: !pinned });
-        // The row moves away from under the pointer, and no hover-out comes.
-        this.hovered = null;
-        cx.notify();
-      })
-      .child(Icon(pinned ? "pin-off" : "pin", 13));
   }
 }

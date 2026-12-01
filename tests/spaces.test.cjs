@@ -716,6 +716,8 @@ test("it scrolls to the space's group, its row and the rows under it, counting t
 
 test("a shown space that isn't listed, as in a folded machine, doesn't scroll, and coming back does", () => {
   const { h, show } = scrolling();
+  // A block per machine, as Manual keeps them; under Recent the machines share one list.
+  h.values["spaces.sort"] = "manual";
   h.live.spaces.push({ id: "far", name: "far", folder: "/far", tabs: [], machine: "server", active: false });
   h.mod.shown.add("far");
   h.mod.folded.add("server");
@@ -766,10 +768,12 @@ function sortable(stored) {
 }
 const ids = (h) => Array.from(h.mod.ordered(), (r) => r.w.id);
 
-test("spaces keep Herdr's order until a sort is picked", () => {
+test("spaces are Recent until a sort is picked, and Manual keeps Herdr's order", () => {
   const h = sortable();
-  assert.deepEqual(ids(h), ["trails", "maps", "quiet", "api", "idle"]);
+  assert.deepEqual(ids(h), ["maps", "api", "trails", "quiet", "idle"]);
   h.values["spaces.sort"] = "nonsense";
+  assert.deepEqual(ids(h), ["maps", "api", "trails", "quiet", "idle"], "an unknown pick is Recent too");
+  h.values["spaces.sort"] = "manual";
   assert.deepEqual(ids(h), ["trails", "maps", "quiet", "api", "idle"]);
 });
 
@@ -860,20 +864,21 @@ test("the sort menu sits beside New space, shows the choice, and remembers a pic
   assert.match(text(find(open, "space-sort-menu-body")), /Sort spaces\s+Manual\s+Recent\s+Name/);
   const checked = (tree, id) => JSON.stringify(find(tree, id), (k, v) => (k === "svgPath" || typeof v !== "string" ? v : undefined)).includes("icons/check.svg");
   const icon = (tree) => JSON.stringify(find(tree, "space-sort")).match(/icons\/([a-z-]+)\.svg/)?.[1];
-  assert.ok(checked(open, "space-sort-manual") && !checked(open, "space-sort-recent"), "Manual is ticked");
-  assert.equal(icon(open), "grip-vertical");
-  find(open, "space-sort-recent").handlers.click({}, h.cx);
-  assert.equal(h.values["spaces.sort"], "recent");
+  assert.ok(checked(open, "space-sort-recent") && !checked(open, "space-sort-manual"), "Recent is ticked by default");
+  assert.equal(icon(open), "clock");
+  find(open, "space-sort-manual").handlers.click({}, h.cx);
+  assert.equal(h.values["spaces.sort"], "manual");
   assert.equal(h.mod.sortOpen, false);
   h.mod.sortOpen = true;
   const after = h.mod.header(h.colors, false);
-  assert.ok(checked(after, "space-sort-recent") && !checked(after, "space-sort-manual"), "Recent is ticked");
-  assert.equal(icon(after), "clock");
-  assert.deepEqual(ids(h), ["maps", "api", "trails", "quiet", "idle"]);
+  assert.ok(checked(after, "space-sort-manual") && !checked(after, "space-sort-recent"), "Manual is ticked");
+  assert.equal(icon(after), "grip-vertical");
+  assert.deepEqual(ids(h), ["trails", "maps", "quiet", "api", "idle"]);
 });
 
 test("dragging moves a space only in Herdr's order; sorted, a press just selects", () => {
   const h = sortable();
+  h.values["spaces.sort"] = "manual";
   const drag = (from, to) => {
     const rows = h.mod.ordered();
     const tree = h.mod.body(h.colors, false);
@@ -968,6 +973,7 @@ test("the header warns when the machine stops its agents at logout", () => {
 
 test("a drag moves a space to Herdr's own place, not the row's", () => {
   const h = harness();
+  h.values["spaces.sort"] = "manual";
   h.live.spaces = [
     { id: "tree", name: "feature", folder: "/tree", tabs: [] },
     { id: "main", name: "repo", folder: "/repo", tabs: [] },
@@ -1137,15 +1143,50 @@ const drawnIds = (root) => {
   return out;
 };
 
-test("Recent with a server lists all machines' spaces newest first, then the machine headers", () => {
+test("Recent with a server lists all machines' spaces newest first, with no machine rows", () => {
   const h = mixed("recent");
-  assert.deepEqual(drawnIds(h.mod.render()), [
-    "space-there",
-    "space-here-new",
-    "space-here-old",
-    "machine-local",
-    "machine-bon14",
-  ]);
+  h.mod.machines.push(...Array.from({ length: 10 }, (_, i) => ({ name: `idle${i}`, state: "asleep" })));
+  const root = h.mod.render();
+  assert.deepEqual(drawnIds(root), ["space-there", "space-here-new", "space-here-old"]);
+  assert.equal(find(root, "machine-idle0"), undefined, "a server not in use never shows");
+  assert.equal(find(root, "machine-new-bon14"), undefined, "no New space there");
+});
+
+test("under Recent, a server in use that needs a hand shows below the list, with its login", () => {
+  const h = mixed("recent");
+  h.mod.machines[0].state = "needs_login";
+  const root = h.mod.render();
+  const drawn = drawnIds(root);
+  assert.deepEqual(drawn.slice(-1), ["machine-bon14"]);
+  assert.match(text(root), /hc machine login bon14/);
+  assert.equal(drawn.includes("machine-local"), false);
+});
+
+test("+ asks where to make the space once a server is set up, and makes it there", () => {
+  const h = mixed("recent");
+  h.mod.machines.push({ name: "far", state: "asleep" });
+  const cx = { notify() {}, stop_propagation() {} };
+  h.mod.newOpen = true;
+  const menu = find(h.mod.header(h.colors, false), "space-new-menu-body");
+  assert.match(text(menu), /New space on\s+DESKTOP-4QND90J\s+bon14\s+far · asleep/);
+  find(menu, "space-new-bon14").handlers.click({}, cx);
+  find(menu, "space-new-local").handlers.click({}, cx);
+  assert.deepEqual(
+    h.commands.filter((c) => c.name === "space.new").map((c) => c.args.machine),
+    ["bon14", ""],
+  );
+  assert.equal(h.mod.newOpen, false);
+  h.mod.machines[0].state = "needs_login";
+  h.mod.newOpen = true;
+  find(h.mod.header(h.colors, false), "space-new-bon14").handlers.click({}, cx);
+  assert.deepEqual(JSON.parse(JSON.stringify(h.commands.at(-1))), { name: "app.settings", args: { section: "machines" } });
+});
+
+test("with no server set up, + makes a space here at once", () => {
+  const h = harness();
+  const cx = { stop_propagation() {} };
+  find(h.mod.header(h.colors, false), "space-new").handlers.click({}, cx);
+  assert.deepEqual(JSON.parse(JSON.stringify(h.commands.at(-1))), { name: "space.new", args: { machine: "" } });
 });
 
 test("Recent names each space's machine at the right: the host name here, the server's name there", () => {
@@ -1167,12 +1208,10 @@ test("Manual and Name keep a block per machine, without machine chips", () => {
   }
 });
 
-test("a folded machine's spaces leave the Recent list, its header stays", () => {
+test("a machine folded under Manual doesn't hide its spaces under Recent", () => {
   const h = mixed("recent");
   h.mod.folded.add("bon14");
-  const drawn = drawnIds(h.mod.render());
-  assert.equal(drawn.includes("space-there"), false);
-  assert.ok(drawn.includes("machine-bon14"));
+  assert.ok(drawnIds(h.mod.render()).includes("space-there"));
 });
 
 test("the host name is asked once, and only once a server is known", async () => {

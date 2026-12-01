@@ -3,8 +3,7 @@
 // Spaces and agents in one block. Combined (the default): tabs for Spaces, with
 // each space's tabs and agents under it, and Agents. With `combined: false` in the settings: the
 // two lists one above the other, as two blocks of this mod would draw them.
-// `view: "tree"`: only the Spaces tab's content under the plain Spaces header, with no tab bar
-// and no Pinned group; a pinned agent stays beneath its space.
+// `view: "tree"`: only the Spaces tab's content under the plain Spaces header, with no tab bar.
 import { v_flex, h_flex } from "gpui-base";
 import { focused, theme, setAgentOrder, props } from "herdr";
 import { Spaces } from "./spaces.js";
@@ -72,21 +71,15 @@ export class Lists {
     // The agents as they are listed: a kept sub-agent is under its parent, so
     // it is not drawn again under its space.
     const all = view.model;
-    const pinned = this.treeOnly ? null : view.groups.find((g) => g.id === "pinned");
-    const pinList = pinned?.members.map((a) => a.address) ?? [];
-    order.push(...pinList);
-    const pins = new Set(pinList);
     const hasAgentTab = new Set(all.map((a) => a.tab));
     const agentsByTab = new Map();
     const focusedSpaces = new Set();
     for (const a of all) {
       if (a.focused) focusedSpaces.add(a.space);
-      if (pins.has(a.address)) continue;
       let list = agentsByTab.get(a.tab);
       if (!list) agentsByTab.set(a.tab, (list = []));
       list.push(a);
     }
-    this.spaces.above = () => (pinned ? this.agents.groupRows(pinned, 0, view, t) : []);
     const nest = (lines, row) => h_flex().children(lines.map((l) => Rail(l))).child(row.flex_1().min_w(0));
     // A space's agents hang from its line; a main space's worktrees come after them,
     // so its line carries on, and a worktree's own agents sit one step further in.

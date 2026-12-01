@@ -213,14 +213,20 @@ test("group by prefix reads the space and tab names, with the rest last", () => 
   assert.match(strings(find(tree, "prefix-none")), /No prefix/);
 });
 
-test("priority and group by space keep working, and pinned agents stay on top", () => {
+test("priority and group by space keep working, and a pinned agent gets no place of its own", () => {
   const { mod, h } = agents("priority");
   assert.equal(rows(mod.render(cx))[0], "sec-4");
   h.live.shared["agents.sort"] = "grouped";
   h.live.agents.find((a) => a.address === "t5").pinned = true;
-  assert.deepEqual(rows(mod.render(cx)).slice(0, 4), ["pinned", "ag-t5", "sp-shop", "ag-t1"]);
-  h.live.shared["agents.sort"] = "prefix";
-  assert.deepEqual(rows(mod.render(cx)).slice(0, 2), ["pinned", "ag-t5"]);
+  const drawn = rows(mod.render(cx));
+  assert.equal(drawn.includes("pinned"), false, "no Pinned group");
+  assert.deepEqual(drawn.slice(0, 2), ["sp-shop", "ag-t1"]);
+});
+
+test("a hovered agent row has no pin button", () => {
+  const { mod } = agents("grouped");
+  mod.hovered = "t1";
+  assert.equal(find(mod.render(cx), "pin-t1"), undefined);
 });
 
 test("a done agent ranks as idle as soon as Herdr reports idle", () => {
@@ -396,48 +402,22 @@ test("a kept sub-agent shows once, under its parent", () => {
   assert.ok(!drawn.includes("ag-t9"), "it has no row of its own");
 });
 
-test("the pin button asks the core to pin the agent", () => {
-  const { h, mod } = agents("grouped");
-  const agent = h.live.agents.find((a) => a.address === "t5");
-  find(mod.pinButton(agent, h.context.theme()), "pin-t5").handlers.click({}, cx);
-  assert.deepEqual(JSON.parse(JSON.stringify(h.commands.at(-1))), {
-    name: "terminal.pin",
-    args: { terminal: "t5", pinned: true },
-  });
-  agent.pinned = true;
-  find(mod.pinButton(agent, h.context.theme()), "pin-t5").handlers.click({}, cx);
-  assert.deepEqual(JSON.parse(JSON.stringify(h.commands.at(-1))), {
-    name: "terminal.pin",
-    args: { terminal: "t5", pinned: false },
-  });
+test("a damaged saved state does not stop the list", () => {
+  const h = harness("agents");
+  h.stored["changed"] = "{not json";
+  const mod = load(h, "views/agents.js", "Agents");
+  mod.init({}, cx);
+  assert.equal(Object.keys(mod.changed).length, 0);
 });
 
-test("pins this mod kept are handed to the core, then dropped", () => {
+test("old pins this mod kept are left alone: nothing is handed to the core", () => {
   const h = harness("agents");
   h.stored["pins"] = JSON.stringify(["t5"]);
   h.live.terminals = [{ address: "t5", state: "live", labels: {} }];
   const mod = load(h, "views/agents.js", "Agents");
   mod.init({}, cx);
   mod.render(cx);
-  assert.deepEqual(JSON.parse(JSON.stringify(h.commands.at(-1))), {
-    name: "terminal.pin",
-    args: { terminal: "t5", pinned: true },
-  });
-  assert.equal(h.stored["pins"], '["t5"]', "kept until the core says it is pinned");
-  // The core keeps the pin with the terminal; then this mod's own list is done.
-  h.live.terminals[0].labels["herdr.pinned"] = "1";
-  mod.render(cx);
-  assert.equal(h.stored["pins"], undefined, "the core holds them now");
-});
-
-test("a damaged saved state does not stop the list", () => {
-  const h = harness("agents");
-  h.stored["changed"] = "{not json";
-  h.stored["pins"] = "{not json";
-  const mod = load(h, "views/agents.js", "Agents");
-  mod.init({}, cx);
-  assert.equal(Object.keys(mod.changed).length, 0);
-  assert.equal(mod.pendingPins.length, 0);
+  assert.equal(h.commands.some((c) => c.name === "terminal.pin"), false);
 });
 
 test("render reads host state once and reuses pre-indexed lookups across rows", () => {

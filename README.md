@@ -40,15 +40,15 @@ name-seeded colors, a GitHub hover card and a space menu.
 |---|---|
 | **Framed spaces** | Each space sits in a rounded frame together with its tabs and agents; a main checkout shares its frame with its worktrees |
 | **Phosphor icons** | Right-click a space, **Choose icon…**, search 1512 Phosphor icons and pick one; the initial comes back with **Use initial**. A new space gets a random one |
-| **Recent across machines** | Sorted by Recent, spaces of every machine share one list, newest first; each names its machine at the right, this computer by its host name. The machine headers follow below |
+| **Recent across machines** | Sorted by Recent, spaces of every machine share one list, newest first; each names its machine at the right, this computer by its host name. No machine rows: a server shows below the list only when it holds spaces and needs a login, a rebuild or its connection back |
 | **Quiet rows** | Under a space, agent and tab rows sit tighter and leave out the time and the program name the icon already shows |
 | **Seeded colors** | A space's muted color follows from its name: the same on every machine, twelve distinct hues, a rename recolors it |
 | **Hover card** | Rest on a space to see its GitHub repository, branch, ahead/behind and changed files, the latest release, open issues and PRs, and 14 days of commits in the space's color |
 | **Open on GitHub** | Right-click a space to open its repository page |
 | **Quiet spaces fade** | A space without a commit or an agent status change for a week is drawn faded |
-| **Tree view** | `view: "tree"` shows only spaces with their tabs and agents beneath, with no Spaces/Agents switch and no Pinned group |
+| **Tree view** | `view: "tree"` shows only spaces with their tabs and agents beneath, with no Spaces/Agents switch |
 | **Claude sub-agents** | Under each Claude Code agent, the helpers it started with the Agent tool: what they were asked, their type, running or done. Helpers a helper started nest beneath it, and each level folds on its own; a running Worker shows all its steps, and its branch goes when it ends |
-| **Everything from Better Sidebar** | Branches, pull request status, nested worktrees, machines, sorting, pinned agents, the combined Spaces and Agents tabs |
+| **Everything from Better Sidebar** | Branches, pull request status, nested worktrees, machines, sorting, the combined Spaces and Agents tabs. Pinning agents is left out: every agent stays beneath its space |
 
 ## Quick start
 
@@ -76,8 +76,8 @@ Add this mod: herdr.dev/mods/ecosquirrel-dev/e9l-herdr-sidebar
 
    | `view` | Shows |
    |---|---|
-   | `"tree"` | Each space with its tabs and agents beneath it, under the plain Spaces header. Pinned agents stay beneath their space. The look in the preview. |
-   | `"lists"` | Spaces and Agents under two tabs, with a Pinned group above the spaces. |
+   | `"tree"` | Each space with its tabs and agents beneath it, under the plain Spaces header. The look in the preview. |
+   | `"lists"` | Spaces and Agents under two tabs. |
    | left out | The spaces alone, without their tabs and agents. |
    | `"agents"` | The agents list alone, for a separate block. |
 
@@ -125,7 +125,8 @@ letter.
 | Rest the pointer on a space | Open its hover card |
 | Right-click a space | Rename, Choose icon…, Open on GitHub, worktrees, Close |
 | **Choose icon…** | Search and pick a Phosphor icon; `Esc` closes |
-| Sort menu beside `+` | Manual, Recent or Name |
+| Sort menu beside `+` | Recent (the default), Manual or Name |
+| `+` | New space: here at once, or with servers set up, a menu of this computer and every server with its state |
 
 ## Settings
 
