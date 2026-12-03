@@ -80,8 +80,11 @@ Add this mod: herdr.dev/mods/ecosquirrel-dev/e9l-herdr-sidebar
    | `"lists"` | Spaces and Agents under two tabs. |
    | left out | The spaces alone, without their tabs and agents. |
    | `"agents"` | The agents list alone, for a separate block. |
+   | `"tabs"` | Herdr's tab bar with a Settings button after Files and Changes. For the layout's tab bar block, in place of `"mod": "tabs"`. |
 
    With `tree`, hide your layout's separate agents block (`"hidden": true`).
+   With `tabs`, the sidebar footer has nothing left to offer but Add machine, so
+   you can hide that block as well.
 3. Optional: merge `keys.json` into `~/.config/herdr-app/keys.json` for
    `cmd-shift-b`, which toggles a right panel when the layout has a
    `{ "view": "panel-toggle" }` block.

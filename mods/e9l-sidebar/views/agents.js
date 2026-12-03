@@ -352,7 +352,7 @@ export class Agents {
   status(t, a, compact = false) {
     const color = t[a.status] ?? t.dim;
     if (a.status === "working")
-      return Icon("spinner").size(12).mx(1).flex_none().text_color(t.working).spin(900);
+      return Icon("spinner").size(16).mx(1).flex_none().text_color(t.working).spin(900);
     if (a.status === "blocked" && compact)
       return div()
         .size(14)
@@ -379,20 +379,20 @@ export class Agents {
         .flex()
         .items_center()
         .child("Needs you");
-    // Idle: a ring; done: a dot.
+    // Idle: a ring; done: a dot. Larger than Better Sidebar draws them (7px there, a 12px spinner).
     if (a.status === "idle")
       return div()
-        .size(7)
-        .mx(3)
+        .size(9)
+        .mx(4)
         .flex_none()
-        .rounded(4)
-        .border(1.5)
+        .rounded_full()
+        .border(2)
         .border_color(t.idle ?? t.dim);
     return div()
-      .size(7)
-      .mx(3)
+      .size(9)
+      .mx(4)
       .flex_none()
-      .rounded(4)
+      .rounded_full()
       .bg(a.status === "done" ? color : t.dim + "00");
   }
 

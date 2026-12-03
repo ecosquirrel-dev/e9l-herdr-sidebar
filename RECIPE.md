@@ -56,6 +56,12 @@ expanded list:
   of 46px cells (a 20px icon, hover fill, the picked one filled `accent`) that wraps
   to the width with the leftover split evenly on both sides, and a footer with the
   count, "Use initial" (when an icon is set) and "Cancel".
+- **Tab bar.** With `props: { view: "tabs" }` in the layout's tab bar block: Herdr's
+  shipped tab bar (0.1.18) unchanged, plus one button after Files and Changes and
+  before the window buttons. It is 26px high like its neighbors and shows a 14px
+  gear icon in `muted` without a label, the tooltip "Settings", hover fill, and a 6px
+  `accent` dot while an app update waits. A click runs `app.settings`. A layout that uses it can hide the
+  sidebar footer; Add machine then has no button.
 
 ## How it behaves
 
@@ -142,6 +148,8 @@ icon paths), plus:
 ## Done when
 
 - With `view: "tree"` the block shows no Spaces/Agents tab bar.
+- With `view: "tabs"` the tab bar shows Files, Changes and Settings in that order
+  before the window buttons, and Settings opens the settings window.
 - No agent row has a pin button, and an agent the core reports pinned sits beneath its
   space like any other.
 - `node --test tests/*.test.cjs` passes and `herdr-app check` succeeds for the

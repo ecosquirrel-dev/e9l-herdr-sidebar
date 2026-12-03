@@ -22,6 +22,10 @@ The space menu (mods/e9l-sidebar/views/space-menu.js) adapts the space items
 of Herdr Desktop's shipped menu mod, licensed under the Apache License,
 Version 2.0.
 
+The tab bar (mods/e9l-sidebar/views/tabs.js) adapts Herdr Desktop's shipped
+tabs mod, version 0.1.18, licensed under the Apache License, Version 2.0, and
+adds a Settings button to it.
+
 e9l Sidebar bundles icons from Phosphor Icons (@phosphor-icons/core 2.1.1,
 regular weight), copyright (c) 2023 Phosphor Icons, licensed under the MIT
 License (https://github.com/phosphor-icons/core). The licence text ships
