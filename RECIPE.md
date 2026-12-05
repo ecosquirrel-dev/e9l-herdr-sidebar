@@ -15,6 +15,54 @@ expanded list:
 
 - **No pins.** Agent rows have no pin button and there is no Pinned group; every
   agent stays beneath its space. The sort menu starts on Recent.
+- **Bold sessions and Workers.** An agent row's name (the session) is bold, and so is
+  a Claude helper whose description contains the word "Worker" (any case, whole
+  word: "Worker #2298", "Re-plan Worker for issue 12"); a tree's levels read apart.
+  A Worker's text stays `foreground` in every state; only its icon at the right
+  (spinner, check, x) tells running from done. Other finished helpers are `muted`.
+  Every helper below a Worker, at any depth, is 20px high instead of 24, its tree
+  branch turning at the row's middle, so a Worker's steps read as one block.
+- **Worker card.** Resting on a Worker row for 450ms opens a card to its right
+  (`claude/worker-card.js`, 260px, styled as the space card) instead of the row's
+  tooltip: the description bold; "running for 47 min" or "done after 1 h 12 min";
+  then STEPS,
+  one 16px row per sub-agent type in the order each first ran (a dot in the type's
+  color, the type, ✕ only when stopped, the minutes its steps took together); then
+  TIMELINE, one lane per type in the same color with a bar per step over the Worker's
+  run, a running step reaching up to now, and the clock time at both ends ("now" while
+  running). Lane colors are `ansi4, ansi2, ansi3, ansi5, ansi6, ansi12, ansi10, ansi13`.
+  Times come from the first and last timestamped line of each transcript, read on hover;
+  an ended step's are kept, a running one's read again after 5 s.
+- **Step card.** Resting on a Claude helper that is no Worker for 450ms opens a card
+  (`claude/step-card.js`, 240px, styled as the space card) instead of a tooltip (no
+  helper row has one): the description bold; "build-code-writer · sonnet" (type and
+  model) in `muted`; "running for 14 min · 46 calls" or "done after …"/"stopped after
+  …"; a 30px chart of 24 bars, the tool calls per 1/24 of the run, busier bars taller and
+  more opaque in `ansi4`, an empty slice a 1px `border` line; the clock times at both
+  ends ("now" while running); while it runs, last, "Now" in `working` and its last tool call's description (or tool
+  name) with how long that call has waited, or "Thinking" once its result is in. Read on
+  hover from the helper's transcript (timestamps, and each call's time; commands are
+  never kept), again after 5 s while running, never again once ended.
+- **Session card.** Resting on a local Claude Code agent's row for 450ms opens a card
+  (`claude/session-card.js`, 260px, styled as the space card): the row's name bold with
+  the session's cost (`$11.37`) at the right, "Opus 5.5 · medium" (model display name
+  and effort) in `muted`, then 52px rings, 72px columns centred 4px apart and aligned at
+  the top, wrapping past the card's width: Compact (input tokens over the compact point,
+  "326.3K / 400K" beneath) when auto-compact sets in before 95% of the window; Window
+  (input tokens over `context_window_size`, "326.3K / 1M"); 5h and 7d only when
+  `rate_limits` carries that window (Claude Code leaves a window out when it has no
+  figures or its reset passed; "resets 3h" beneath). The compact point is the
+  person's `autoCompactWindow` from `~/.claude/settings.json` (`modelSettings.<model
+  id>`, else top level; read at most once a minute), else, from Claude Code 2.1.336 on,
+  input tokens × 100 / `used_percentage` rounded to 10K (before 2.1.336 that measured
+  the window, not compact). Token figures drop a ".0". A ring is `icons/ring-100.svg` in
+  `border` with `ring-<p>.svg` on top, p rounded to 5, in `ansi2` below 50%, `ansi3`
+  from 50%, `ansi1` from 80%; each svg in its own absolute div (an svg ignores absolute
+  placement); the percentage centred in the box, "–" when unknown. Data:
+  `~/.claude/statusline/<session id>.json`, written by `tools/statusline-tee.js` placed
+  in front of the status line command; the session id comes from
+  `~/.claude/sessions/<pid>.json`. Read on hover, kept 3 s. Without the copy the card
+  says "No status yet".
 - **Tree view.** With `props: { view: "tree" }` (the preview) the block shows the
   Spaces header (label, sort menu, plus) and the spaces with their tabs and agents
   beneath, as the combined Spaces tab does, but without the Spaces/Agents tab bar, and
@@ -44,7 +92,8 @@ expanded list:
   "**n** open issues   **n** open PRs" (12.5px, numbers bold, a zero in `dim`); the
   caption "COMMITS 14 days · total" and 14 bars, oldest left, 2px apart, 30px tall at
   most, in the space's avatar color at opacity 0.45 to 1 by the day's share of the
-  busiest day; an empty day is a 1px `border` line. A failed `gh` read shows its
+  busiest day; an empty day is a 1px `border` line. Beneath, in 10.5px `dim`, the oldest
+  bar's day ("Nov 22") left and "now" right. A failed `gh` read shows its
   message at the bottom in `blocked`. "Loading…" until the first read ends.
 - **Space menu.** A popup 200px wide: Rename, Choose icon…, Open on GitHub (only with
   a GitHub remote), New worktree and Open worktree (in a Git checkout), Remove
@@ -75,8 +124,8 @@ expanded list:
 - Colors are recomputed during data synchronization (never in render) and written
   to shared `space.colors` only when they differ.
 - Under a local Claude Code agent, its Agent-tool helpers hang on the agent's tree,
-  before any terminal sub-agents: a bot icon, the helper's description, its
-  `agentType` dimmed, then a spinner while running, a check when done, an x when
+  before any terminal sub-agents: a bot icon, the helper's description (its
+  `agentType` and model only in the tooltip), then a spinner while running, a check when done, an x when
   stopped by the user. Only running helpers and their relatives show: a finished
   helper goes on the next poll unless a running ancestor or descendant keeps it.
   Clicking one focuses the agent's pane. The fold chevron counts and folds them with the rest.
@@ -144,6 +193,9 @@ icon paths), plus:
   `spawnDepth`; the tree is built from `parentAgentId`, not the depth. Every poll
   (every 3 s) reads every meta file again, ended ones too: a helper resumed with
   SendMessage loses `finished` and runs again. The poller stays off under `checking()`.
+- Read transcripts with `fs/promises` `readFile(path, "utf8")`, never Herdr's
+  `readTextFile`: that one stops at 1 MiB and answers null past it, and a Worker's
+  transcript grows past that within the hour (Claude Code logs whole API requests in it).
 
 ## Done when
 
@@ -167,3 +219,4 @@ icon paths), plus:
   Worker that still runs, where it shows a check until the Worker ends.
 - A Worker helper's own helpers show one level under the Worker, and its chevron
   folds just that branch.
+- Agent names and Worker helper rows are bold; a helper's other steps are not.

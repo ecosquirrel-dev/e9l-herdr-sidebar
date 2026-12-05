@@ -58,6 +58,7 @@ export class ClaudeSubagents {
   constructor() {
     this.visible = new Map(); // terminal address -> helpers shown under it
     this.pids = new Map(); // terminal address -> { pid, at }
+    this.sessions = new Map(); // terminal address -> its Claude Code session id, for the session card
     this.firstSeen = new Map(); // helper key -> order of first sight, for a stable list
     this.counter = 0;
     this.busy = false;
@@ -84,6 +85,7 @@ export class ClaudeSubagents {
       for (const key of this.firstSeen.keys()) if (!keep.has(key)) this.firstSeen.delete(key);
       const liveAddresses = new Set(live.map((k) => k.address));
       for (const address of this.pids.keys()) if (!liveAddresses.has(address)) this.pids.delete(address);
+      for (const address of this.sessions.keys()) if (!liveAddresses.has(address)) this.sessions.delete(address);
       const changed = JSON.stringify([...next]) !== JSON.stringify([...this.visible]);
       this.visible = next;
       return changed;
@@ -112,6 +114,7 @@ export class ClaudeSubagents {
     if (!pid) return [];
     const session = parseJSON(await readTextFile(`${home()}/.claude/sessions/${pid}.json`));
     if (!session?.sessionId || !session.cwd) return [];
+    this.sessions.set(k.address, session.sessionId);
     const dir = `${home()}/.claude/projects/${claudeSlug(session.cwd)}/${session.sessionId}/subagents`;
     // A session without helpers yet has no folder.
     let names;
@@ -122,7 +125,8 @@ export class ClaudeSubagents {
     }
     const out = [];
     for (const name of names.filter((n) => n.endsWith(CLAUDE_META))) {
-      const key = `${session.sessionId}/${name.slice(0, -CLAUDE_META.length)}`;
+      const base = name.slice(0, -CLAUDE_META.length);
+      const key = `${session.sessionId}/${base}`;
       // Read on every poll, ended or not: a resumed helper (SendMessage) turns running again.
       const meta = parseJSON(await readTextFile(`${dir}/${name}`));
       if (!meta) continue;
@@ -136,6 +140,8 @@ export class ClaudeSubagents {
         // A helper started by another helper names it; the view hangs it under that one.
         parent: meta.parentAgentId ? `${session.sessionId}/agent-${meta.parentAgentId}` : null,
         state: claudeSubagentState(meta),
+        // Its transcript, beside the meta file: a Worker's card reads only its timestamps.
+        transcript: `${dir}/${base}.jsonl`,
       });
     }
     return out.sort((x, y) => this.firstSeen.get(x.id) - this.firstSeen.get(y.id));

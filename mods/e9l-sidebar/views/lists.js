@@ -4,6 +4,7 @@
 // each space's tabs and agents under it, and Agents. With `combined: false` in the settings: the
 // two lists one above the other, as two blocks of this mod would draw them.
 // `view: "tree"`: only the Spaces tab's content under the plain Spaces header, with no tab bar.
+import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { focused, theme, setAgentOrder, props } from "herdr";
 import { Spaces } from "./spaces.js";
@@ -80,7 +81,11 @@ export class Lists {
       if (!list) agentsByTab.set(a.tab, (list = []));
       list.push(a);
     }
-    const nest = (lines, row) => h_flex().children(lines.map((l) => Rail(l))).child(row.flex_1().min_w(0));
+    // The row sits in a box that takes the width beside the rails. A row in a hover card (a
+    // Worker's) is the card's inner element: styled directly, its outer wrapper would stay
+    // as narrow as its text and pull the row's right-hand parts in, as spaces.js knows too.
+    const nest = (lines, row) =>
+      h_flex().children(lines.map((l) => Rail(l))).child(div().flex_1().min_w(0).child(row.w_full()));
     // A space's agents hang from its line; a main space's worktrees come after them,
     // so its line carries on, and a worktree's own agents sit one step further in.
     // Every tab shows: a tab with agents as its agents, any other as itself.

@@ -21,6 +21,13 @@ const ago = (iso) => {
   return d === 1 ? "1 day ago" : `${d} days ago`;
 };
 
+// "Nov 22": a day, for the start of the commit bars.
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+export function dayLabel(ms) {
+  const d = new Date(ms);
+  return `${MONTHS[d.getMonth()]} ${d.getDate()}`;
+}
+
 async function gh(args) {
   const r = await exec("gh", args, { timeout: CARD_TIMEOUT_MS });
   if (r.code !== 0) throw new Error((r.stderr || "gh failed").trim());
@@ -128,6 +135,9 @@ export class SpaceCards {
       const total = d.commits.reduce((a, b) => a + b, 0);
       body.child(section(`COMMITS  ${DAYS} days · ${total}`));
       body.child(this.sparkline(d.commits, t, color));
+      // The ends of the bars: the day of the oldest, and now for today's.
+      body.child(h_flex().w(BAR_WIDTH).justify_between().text_size(10.5).text_color(t.dim)
+        .child(dayLabel(Date.now() - (DAYS - 1) * 86400000)).child("now"));
     }
     if (d.error) body.child(div().pt(8).text_size(11).text_color(t.blocked).truncate().child(d.error));
     return body;

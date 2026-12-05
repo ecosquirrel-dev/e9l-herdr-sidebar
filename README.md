@@ -104,6 +104,41 @@ files, the latest release, open issues and PRs, and the commits of the last
 
 <img src="docs/hover-card.png" alt="The hover card beside the ASTRON space: ecosquirrel-dev/e9l-claude-astron, main with 4 files changed, no release yet, 8 open issues, 0 open PRs, and 14 commit bars in the space's blue" width="558">
 
+### Session card
+
+Rest the pointer on a Claude Code session for its model and effort, what it cost so
+far, and rings: how close its context is to auto-compact (your `autoCompactWindow`),
+how much of the model's whole window it fills, and how much of the 5-hour and 7-day
+limits is used, with when each starts over, as far as Claude Code reports them.
+Green below half, yellow from half, red from 80%.
+
+Claude Code hands these figures only to its status line, so the card needs a copy.
+`tools/statusline-tee.js` keeps one per session in `~/.claude/statusline/` and passes
+the data on to your own status line unchanged. Put it in front of your status line
+command in `~/.claude/settings.json`:
+
+```json
+"statusLine": {
+  "type": "command",
+  "command": "node <path to this repo>/tools/statusline-tee.js <your status line command>"
+}
+```
+
+Without it the card says "No status yet".
+
+### Worker card
+
+Rest the pointer on a Claude helper whose description says Worker for its steps by
+sub-agent type with their minutes, a timeline with one lane per type, where rounds of
+fixing and testing show as repeating bars.
+
+### Step card
+
+Rest the pointer on any other Claude helper (a planner, a code writer, a reviewer)
+for its type and model, how long it ran and how many tool calls it made, a chart of
+those calls over its run, where pauses show as gaps, and, while it runs, what it does
+now.
+
 ### Space menu
 
 Right-click a space for Rename, **Choose icon…**, **Open on GitHub** (when the
@@ -191,8 +226,19 @@ flowchart LR
 - Outside its own folder it reads `mods/better-config/mod.json`, to show a
   Mod settings button when Better Config is installed, and for local Claude Code
   terminals `~/.claude/sessions/<pid>.json` and the sub-agent
-  `~/.claude/projects/<project>/<session>/subagents/*.meta.json` files. It never
-  reads transcripts, prompts or answers.
+  `~/.claude/projects/<project>/<session>/subagents/*.meta.json` files. When the
+  pointer rests on a Claude helper row, it opens the transcripts (`*.jsonl`) of that
+  helper (and for a Worker, of its steps), and takes from them only each line's timestamp and, for a running
+  Worker, its last tool call's name and the short description the Worker wrote for
+  it ("Watch the review run"). To tell which phase a running Worker is in (review,
+  CI, merge), its tool calls' descriptions and commands are tested against fixed
+  patterns, and only the phase is kept. It never shows or keeps commands, and never
+  reads prompts, answers or tool results.
+- When the pointer rests on a Claude Code session, it reads
+  `~/.claude/statusline/<session>.json`, the copy `tools/statusline-tee.js` keeps of
+  what Claude Code hands its status line, and shows the model, effort, cost, context
+  and limits from it. For where auto-compact sets in it reads `autoCompactWindow` from
+  `~/.claude/settings.json`, and nothing else from that file.
 
 ## Uninstall
 

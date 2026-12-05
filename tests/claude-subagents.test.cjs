@@ -197,11 +197,17 @@ function agentsView() {
         if (key in target) return target[key];
         if (key === "child") return (c) => (target.nodes.push(c), proxy);
         if (key === "children") return (c) => (target.nodes.push(...c), proxy);
+        // A hover card: its trigger is drawn, its content only kept for a look.
+        if (key === "trigger") return (c) => (target.trigger = c, target.nodes.push(c), proxy);
+        if (key === "content") return (c) => ((target.content = c), proxy);
         if (key === "when") return (c, build) => (c && build(proxy), proxy);
         return (...args) => {
           if (key === "id") target.id = args[0];
           if (key === "on_click") target.handlers.click = args[0];
           if (key === "tooltip") target.tooltip = args[0];
+          if (key === "font_bold") target.bold = true;
+          if (key === "text_color") target.color = args[0];
+          if (key === "h") target.height = args[0];
           return proxy;
         };
       },
@@ -213,6 +219,7 @@ function agentsView() {
     Date, JSON, Map, Set, Math, console,
     div: element, svg: (p) => element().child(`svg:${p}`), image: element, v_flex: element, h_flex: element,
     Popover: { new: element },
+    HoverCard: { new: (id) => element().id(id) },
     agents: () => [], terminals: () => [], panes: () => [], focused: () => null, spaces: () => [],
     run: (name, args) => commands.push({ name, args }),
     theme: () => new Proxy({}, { get: (_t, k) => String(k) }),
@@ -226,7 +233,7 @@ function agentsView() {
   const read = (file) =>
     fs.readFileSync(path.join(runtime, file), "utf8").replace(/^import\s+[\s\S]*?;\n/gm, "").replaceAll("export ", "");
   vm.runInContext(
-    ["settings.js", "defaults.js", "views/find-node.js", "views/ui.js", "claude/subagents.js", "views/agents.js"].map(read).join("\n") +
+    ["settings.js", "defaults.js", "views/find-node.js", "views/ui.js", "claude/subagents.js", "claude/worker-card.js", "claude/session-card.js", "claude/step-card.js", "views/agents.js"].map(read).join("\n") +
       "\nglobalThis.Agents = Agents;",
     context,
   );
@@ -234,11 +241,15 @@ function agentsView() {
   mod.init({}, { timer: { every() {} }, notify() {}, focus_handle: () => ({}), spawn() {} });
   // readView() sets the listed statuses before rows are drawn.
   mod.listed = new Map();
-  return { mod, commands };
+  return { mod, commands, context };
 }
 
 const find = (node, id) => (node?.id === id ? node : node?.nodes?.map((n) => find(n, id)).find(Boolean));
 const text = (node) => (typeof node === "string" ? node : (node?.nodes ?? []).map(text).join(" "));
+// The text of every bold element in a row. The fake answers any unset key with a
+// function, so only `true` means font_bold() ran.
+const boldText = (node) =>
+  typeof node === "string" ? [] : [...(node?.bold === true ? [text(node)] : []), ...(node?.nodes ?? []).flatMap(boldText)];
 const view = { all: [], childrenByParent: new Map(), shown: null, byPriority: false, nested: true, now: 0, label: () => "Work" };
 const parent = { address: "t1", pane: "p-t1", status: "working", tab: "a", program: { name: "Claude Code" } };
 
@@ -248,11 +259,16 @@ test("Claude helpers hang under their agent, running and done, and a click focus
     { id: "s/a1", description: "Explore auth", type: "Explore", model: "sonnet", state: "running" },
     { id: "s/a2", description: "Review diff", type: "general-purpose", model: null, state: "done" },
   ]);
-  const rows = mod.agentWithSubs(parent, 0, view, new Proxy({}, { get: (_t, k) => String(k) }));
+  const cards = mod.agentWithSubs(parent, 0, view, new Proxy({}, { get: (_t, k) => String(k) }));
+  // Each helper's row sits in its card: the card's trigger.
+  const rows = cards.map((r) => (typeof r.trigger === "object" ? r.trigger : r));
+  assert.deepEqual(plain(cards.map((r) => r.id)), ["ag-t1", "step-card-s/a1", "step-card-s/a2"]);
   assert.deepEqual(plain(rows.map((r) => r.id)), ["ag-t1", "cc-s/a1", "cc-s/a2"]);
-  assert.match(text(rows[1]), /svg:mods\/e9l-sidebar\/icons\/bot\.svg Explore auth Explore svg:mods\/e9l-sidebar\/icons\/spinner\.svg/);
-  assert.match(text(rows[2]), /Review diff general-purpose svg:mods\/e9l-sidebar\/icons\/check\.svg/);
-  assert.equal(rows[1].tooltip, "Explore · sonnet");
+  // The type is not in the row, only in its card, and the row has no tooltip beside it.
+  assert.match(text(rows[1]), /svg:mods\/e9l-sidebar\/icons\/bot\.svg Explore auth svg:mods\/e9l-sidebar\/icons\/spinner\.svg/);
+  assert.match(text(rows[2]), /Review diff svg:mods\/e9l-sidebar\/icons\/check\.svg/);
+  assert.doesNotMatch(text(rows[2]), /general-purpose/);
+  assert.equal(typeof rows[1].tooltip, "function", "no tooltip");
   // The fold button counts them too.
   assert.ok(find(rows[0], "fold-t1"));
   rows[2].handlers.click();
@@ -267,9 +283,8 @@ test("folding the agent hides its Claude helpers, and an agent without any draws
   mod.folded.add("t1");
   assert.deepEqual(plain(mod.agentWithSubs(parent, 0, view, t).map((r) => r.id)), ["ag-t1"]);
   mod.folded.delete("t1");
-  const [, row] = mod.agentWithSubs(parent, 0, view, t);
-  assert.match(text(row), /svg:mods\/e9l-sidebar\/icons\/x\.svg/);
-  assert.equal(row.tooltip, "Claude sub-agent");
+  const [, card] = mod.agentWithSubs(parent, 0, view, t);
+  assert.match(text(card.trigger), /svg:mods\/e9l-sidebar\/icons\/x\.svg/);
 });
 
 test("the icons the helper rows draw ship with the mod", () => {
@@ -282,7 +297,10 @@ const helper = (id, parent, state = "running") => ({
   id, parent, description: id, type: null, model: null, state,
 });
 const theme = new Proxy({}, { get: (_t, k) => String(k) });
-const ids = (rows) => plain(rows.map((r) => r.id));
+// A Worker's row sits in its hover card: the row itself is the card's trigger. The fake
+// answers an unset key with a function, so only an object is a trigger.
+const rowOf = (r) => (typeof r.trigger === "object" ? r.trigger : r);
+const ids = (rows) => plain(rows.map((r) => rowOf(r).id));
 
 test("helpers hang under the helper that started them, one level deeper each", () => {
   const { mod } = agentsView();
@@ -348,11 +366,341 @@ test("a shown Worker shows every step below it, finished ones too, even after a 
   assert.deepEqual(states(tracker.list("t1")).sort(), ["Deep 1:done", "Implement 1:done", "Plan 1:done", "Worker 1:running"]);
 });
 
+test("the session name and every helper called a Worker are bold, the other steps are not", () => {
+  const { mod } = agentsView();
+  mod.claude.visible.set("t1", [
+    { ...helper("w1", null), description: "Worker #2298" },
+    { ...helper("p1", "w1", "done"), description: "Plan #2298" },
+    { ...helper("w2", null, "done"), description: "Re-plan Worker for issue 12" },
+    { ...helper("e1", null), description: "Explore workers.js" },
+  ]);
+  const rows = mod.agentWithSubs(parent, 0, view, theme);
+  assert.deepEqual(ids(rows), ["ag-t1", "cc-w1", "cc-p1", "cc-w2", "cc-e1"]);
+  assert.deepEqual(plain(rows.map(boldText)), [["Work"], ["Worker #2298"], [], ["Re-plan Worker for issue 12"], []]);
+});
+
+test("a Worker's text stays foreground when done, while another finished step is muted", () => {
+  const { mod } = agentsView();
+  mod.claude.visible.set("t1", [
+    { ...helper("w2", null, "done"), description: "Worker #12" },
+    { ...helper("p1", "w2", "done"), description: "Plan #12" },
+  ]);
+  const [, worker, plan] = mod.agentWithSubs(parent, 0, view, theme);
+  // The color of the element that holds the row's description.
+  const colorOf = (node, label) =>
+    typeof node === "string" || !node
+      ? null
+      : node.nodes.includes(label)
+        ? node.color
+        : node.nodes.map((n) => colorOf(n, label)).find(Boolean);
+  assert.equal(colorOf(worker, "Worker #12"), "foreground");
+  assert.equal(colorOf(plan, "Plan #12"), "muted");
+});
+
+test("every step under a Worker draws tighter, at any depth; the Worker and other helpers do not", () => {
+  const { mod } = agentsView();
+  mod.claude.visible.set("t1", [
+    { ...helper("w1", null), description: "Worker #7" },
+    helper("p1", "w1"),
+    helper("x1", "p1"),
+    helper("e1", null),
+    helper("e2", "e1"),
+  ]);
+  const rows = mod.agentWithSubs(parent, 0, view, theme);
+  assert.deepEqual(ids(rows), ["ag-t1", "cc-w1", "cc-p1", "cc-x1", "cc-e1", "cc-e2"]);
+  assert.deepEqual(plain(rows.slice(1).map((r) => rowOf(r).height)), [24, 20, 20, 24, 24]);
+});
+
+// ── A Worker's card ───────────────────────────────────────────────────────────
+
+const stamp = (iso, extra = {}) => JSON.stringify({ type: "assistant", timestamp: iso, ...extra });
+
+test("a transcript's span is its first and last timestamp; lines without one are skipped", () => {
+  const { context } = agentsView();
+  const text = [
+    JSON.stringify({ type: "meta" }),
+    stamp("2026-12-05T10:00:00Z"),
+    stamp("2026-12-05T10:04:00Z"),
+    stamp("2026-12-05T10:06:30Z"),
+    "not json",
+    "",
+  ].join("\n");
+  assert.deepEqual(plain(context.transcriptSpan(text)), {
+    start: Date.parse("2026-12-05T10:00:00Z"),
+    end: Date.parse("2026-12-05T10:06:30Z"),
+  });
+  assert.equal(context.transcriptSpan(""), null);
+  assert.equal(context.transcriptSpan(null), null);
+});
+
+test("what a Worker does now is its last tool call: pending with its description, else thinking", () => {
+  const { context } = agentsView();
+  const call = (id, name, input, iso) =>
+    JSON.stringify({ type: "assistant", timestamp: iso, message: { content: [{ type: "tool_use", id, name, input }] } });
+  const result = (id, iso) =>
+    JSON.stringify({ type: "user", timestamp: iso, message: { content: [{ type: "tool_result", tool_use_id: id, content: "secret output" }] } });
+  const watch = call("b", "Bash", { command: "gh run watch 1", description: "Watch the review run" }, "2026-12-05T10:05:00Z");
+  const before = [call("a", "Bash", { command: "git push", description: "Push" }, "2026-12-05T10:00:00Z"), result("a", "2026-12-05T10:01:00Z")];
+
+  const pending = plain(context.transcriptActivity([...before, watch, ""].join("\n")));
+  assert.deepEqual(pending, { tool: "Bash", label: "Watch the review run", at: Date.parse("2026-12-05T10:05:00Z"), pending: true });
+  assert.equal(context.workerNow(pending, Date.parse("2026-12-05T10:17:00Z")), "Watch the review run · 12 min");
+
+  // Its result is in: the Worker is thinking about it, however long ago the call began.
+  const answered = context.transcriptActivity([...before, watch, result("b", "2026-12-05T10:06:00Z")].join("\n"));
+  assert.equal(answered.pending, false);
+  assert.equal(context.workerNow(answered, 0), "Thinking");
+
+  // A call without a description names its tool; nothing is taken from its command or result.
+  const read = context.transcriptActivity(call("c", "Read", { file_path: "/x" }, "2026-12-05T10:00:00Z"));
+  assert.equal(context.workerNow(read, Date.parse("2026-12-05T10:00:10Z")), "Read · <1 min");
+  assert.equal(context.transcriptActivity(JSON.stringify({ type: "user", message: { content: "hi" } })), null);
+  assert.equal(context.workerNow(null, 0), null);
+});
+
+test("durations read in minutes and hours", () => {
+  const { context } = agentsView();
+  const min = 60000;
+  assert.deepEqual(
+    [0, 59000, 6 * min, 60 * min, 72 * min].map(context.workerDuration),
+    ["<1 min", "<1 min", "6 min", "1 h", "1 h 12 min"],
+  );
+});
+
+test("lanes group a Worker's steps by type in the order each first ran, minutes summed", () => {
+  const { context } = agentsView();
+  const min = 60000;
+  const step = (id, type, state, from, to) => ({ id, type, state, span: { start: from * min, end: to * min } });
+  const steps = [
+    step("f1", "build-implementer", "done", 10, 20),
+    step("p1", "build-planner", "done", 0, 6),
+    step("t1", "build-test-writer", "done", 20, 25),
+    step("f2", "build-implementer", "done", 25, 30),
+    step("t2", "build-test-writer", "running", 30, 31),
+    { id: "x", type: null, state: "stopped", span: null },
+  ];
+  const lanes = plain(context.workerLanes(steps, (s) => s.span, 40 * min));
+  assert.deepEqual(lanes.map((l) => l.type), ["build-planner", "build-implementer", "build-test-writer", "other"]);
+  // A running step reaches up to now: 5 + 10 minutes for the tests.
+  assert.deepEqual(lanes.map((l) => l.total / min), [6, 15, 15, 0]);
+  assert.deepEqual(lanes.map((l) => l.steps.length), [1, 2, 2, 1]);
+  assert.deepEqual(lanes.map((l) => l.state), ["done", "done", "running", "stopped"]);
+  assert.deepEqual(lanes.map((l) => l.color), ["ansi4", "ansi2", "ansi3", "ansi5"]);
+});
+
+test("a Worker row carries a card; resting on it reads only its steps' transcripts, once they ended", async () => {
+  const { mod } = agentsView();
+  const at = (m) => `2026-12-05T10:${String(m).padStart(2, "0")}:00Z`;
+  const files = {
+    "/w.jsonl": [
+      stamp(at(0)),
+      stamp(at(35), { message: { content: [{ type: "tool_use", id: "x", name: "Bash", input: { description: "Wait for PR checks" } }] } }),
+      stamp(at(40)),
+    ].join("\n"),
+    "/p.jsonl": [stamp(at(1)), stamp(at(7))].join("\n"),
+    "/i.jsonl": [stamp(at(8)), stamp(at(29))].join("\n"),
+  };
+  const reads = [];
+  mod.workerCards.read = async (file) => (reads.push(file), files[file] ?? null);
+  mod.claude.visible.set("t1", [
+    { ...helper("w1", null), description: "Worker #7", transcript: "/w.jsonl" },
+    { ...helper("p1", "w1", "done"), type: "build-planner", transcript: "/p.jsonl" },
+    { ...helper("i1", "w1", "done"), type: "build-implementer", transcript: "/i.jsonl" },
+    { ...helper("e1", null), description: "Explore", transcript: "/e.jsonl" },
+  ]);
+  const rows = mod.agentWithSubs(parent, 0, view, theme);
+  assert.equal(rows[1].id, "worker-card-w1");
+  assert.equal(typeof rows[1].trigger.tooltip, "function", "a Worker's row has no tooltip beside its card");
+  assert.equal(rows[4].id, "step-card-e1", "a helper that is no Worker has the step card");
+  assert.equal(typeof rows[4].trigger.tooltip, "function", "and no tooltip beside it");
+
+  const pending = [];
+  const cx = { spawn: (fn) => pending.push(fn(cx)), notify() {} };
+  mod.workerCards.want([mod.claude.list("t1")[0], ...mod.claude.list("t1").slice(1, 3)], cx, 0);
+  await Promise.all(pending.splice(0));
+  assert.deepEqual(reads.sort(), ["/i.jsonl", "/p.jsonl", "/w.jsonl"]);
+
+  const now = Date.parse(at(40));
+  const card = mod.workerCards.card(mod.claude.list("t1")[0], mod.claude.list("t1").slice(1, 3), theme, now);
+  const shown = text(card);
+  assert.match(shown, /Worker #7/);
+  assert.match(shown, /running for 40 min/);
+  assert.doesNotMatch(shown, /\d+ steps?\b/, "no step count under the title");
+  // The card ends at the timeline's clock times: no "Now" on a Worker's card.
+  assert.match(shown, /TIMELINE[\s\S]*\d\d:\d\d\s+now\s*$/);
+  assert.doesNotMatch(shown, /\bNow\b/);
+  // Neither done nor running steps carry a mark; only a stopped type does.
+  assert.match(shown, /STEPS\s+build-planner\s+6 min/);
+  assert.match(shown, /build-implementer\s+21 min/);
+  assert.doesNotMatch(shown, /[✓⟳×]/);
+  assert.match(shown, /TIMELINE/);
+
+  // Ended steps keep their times; only the running Worker is read again, and not too soon.
+  reads.length = 0;
+  mod.workerCards.want([mod.claude.list("t1")[0], ...mod.claude.list("t1").slice(1, 3)], cx, 1000);
+  await Promise.all(pending.splice(0));
+  assert.deepEqual(reads, []);
+  mod.workerCards.want([mod.claude.list("t1")[0], ...mod.claude.list("t1").slice(1, 3)], cx, 60000);
+  await Promise.all(pending.splice(0));
+  assert.deepEqual(reads, ["/w.jsonl"]);
+});
+
 test("a helper's name shows exactly as Claude Code recorded it, and the row focuses the agent", () => {
   const { mod, commands } = agentsView();
   mod.claude.visible.set("t1", [helper("#2190 Plan Writer [2]", null)]);
-  const [, row] = mod.agentWithSubs(parent, 0, view, theme);
+  const [, card] = mod.agentWithSubs(parent, 0, view, theme);
+  const row = rowOf(card);
   assert.match(text(row), /#2190 Plan Writer \[2\]/);
   row.handlers.click();
   assert.deepEqual(plain(commands), [{ name: "pane.focus", args: { pane: "p-t1" } }]);
+});
+
+// ── A session's card ──────────────────────────────────────────────────────────
+
+const statusCopy = {
+  session_id: "s-1",
+  model: { id: "claude-opus-5-5", display_name: "Opus 5.5" },
+  effort: { level: "medium" },
+  cost: { total_cost_usd: 11.374 },
+  context_window: { total_input_tokens: 268900, context_window_size: 1000000, used_percentage: 27 },
+  rate_limits: {
+    five_hour: { used_percentage: 0, resets_at: 3 * 3600 },
+    seven_day: { used_percentage: 24.4, resets_at: 4 * 86400 },
+  },
+};
+
+test("tokens and resets read short", () => {
+  const { context } = agentsView();
+  assert.deepEqual([950, 268900, 1234567].map(context.sessionTokens), ["950", "268.9K", "1.2M"]);
+  assert.equal(context.sessionTokens(undefined), null);
+  assert.deepEqual([600, 3 * 3600, 4 * 86400].map((s) => context.sessionResets(s, 0)), ["resets 10m", "resets 3h", "resets 4d"]);
+  assert.equal(context.sessionResets(undefined, 0), null);
+});
+
+test("without a compact point there is a Window ring and the limits as sent", () => {
+  const { context } = agentsView();
+  const rings = plain(context.sessionRings(statusCopy, 0)).map((r) => ({ ...r, percent: Math.round(r.percent) }));
+  assert.deepEqual(rings, [
+    { label: "Window", percent: 27, detail: "268.9K / 1M" },
+    { label: "5h", percent: 0, detail: "resets 3h" },
+    { label: "7d", percent: 24, detail: "resets 4d" },
+  ]);
+  // A limit Claude Code doesn't send has no ring.
+  const bare = { context_window: { total_input_tokens: 50000, context_window_size: 200000 } };
+  assert.deepEqual(plain(context.sessionRings(bare, 0).map((r) => [r.label, r.percent])), [["Window", 25]]);
+});
+
+test("Compact and Window are rings of their own, the compact point from the settings first", () => {
+  const { context } = agentsView();
+  const live = (version, used) => ({
+    version,
+    context_window: { total_input_tokens: 326307, context_window_size: 1000000, used_percentage: used },
+    rate_limits: { seven_day: { used_percentage: 24, resets_at: 86400 } },
+  });
+  const show = (rings) => plain(rings).map((r) => `${r.label} ${Math.round(r.percent)}% ${r.detail}`);
+  // From 2.1.336 on used_percentage is the way to compact: the point is worked back.
+  assert.deepEqual(show(context.sessionRings(live("2.1.337", 82), 0)), [
+    "Compact 82% 326.3K / 400K",
+    "Window 33% 326.3K / 1M",
+    "7d 24% resets 1d",
+  ]);
+  // Before, it was the share of the window and says nothing of compact: only the
+  // configured autoCompactWindow tells.
+  assert.deepEqual(show(context.sessionRings(live("2.1.334", 33), 0)).map((s) => s.split(" ")[0]), ["Window", "7d"]);
+  assert.deepEqual(show(context.sessionRings(live("2.1.334", 33), 0, 400000)).slice(0, 1), ["Compact 82% 326.3K / 400K"]);
+  // A compact point at the window's end is no point of its own.
+  assert.equal(context.compactPoint(live("2.1.337", 33)), null);
+});
+
+test("the compact window comes from the model's settings, else the general one", async () => {
+  const { mod, context } = agentsView();
+  context.home = () => "/h";
+  mod.sessionCards.read = async () =>
+    JSON.stringify({ autoCompactWindow: 300000, modelSettings: { "claude-opus-5-5": { autoCompactWindow: 400000 }, x: {} } });
+  await mod.sessionCards.readCompactWindows(0);
+  assert.equal(mod.sessionCards.compactFor("claude-opus-5-5"), 400000);
+  assert.equal(mod.sessionCards.compactFor("claude-sonnet-5-5"), 300000);
+  // Read at most once a minute.
+  mod.sessionCards.read = async () => JSON.stringify({});
+  await mod.sessionCards.readCompactWindows(30000);
+  assert.equal(mod.sessionCards.compactFor("claude-opus-5-5"), 400000);
+  await mod.sessionCards.readCompactWindows(61000);
+  assert.equal(mod.sessionCards.compactFor("claude-opus-5-5"), null);
+});
+
+test("a Claude session's row carries its card; resting on it reads that session's status copy", async () => {
+  const { mod, context } = agentsView();
+  context.home = () => "/h";
+  const reads = [];
+  mod.sessionCards.read = async (file) => (reads.push(file), JSON.stringify(file.endsWith("settings.json") ? {} : statusCopy));
+  assert.equal(mod.agentWithSubs(parent, 0, view, theme)[0].id, "ag-t1", "no card while the session is unknown");
+  mod.claude.sessions.set("t1", "s-1");
+  const [row] = mod.agentWithSubs(parent, 0, view, theme);
+  assert.equal(row.id, "session-card-s-1");
+  assert.equal(rowOf(row).id, "ag-t1");
+
+  const pending = [];
+  const cx = { spawn: (fn) => pending.push(fn(cx)), notify() {} };
+  mod.sessionCards.want("s-1", cx, 0);
+  await Promise.all(pending.splice(0));
+  assert.deepEqual(reads, ["/h/.claude/statusline/s-1.json", "/h/.claude/settings.json"]);
+  // Fresh for a few seconds: no read again.
+  mod.sessionCards.want("s-1", cx, 1000);
+  assert.equal(pending.length, 0);
+
+  const shown = text(mod.sessionCards.card("s-1", "e9l-herdr-sidebar", theme, 0));
+  assert.match(shown, /e9l-herdr-sidebar\s+\$11\.37/);
+  assert.match(shown, /Opus 5\.5 · medium/);
+  assert.match(shown, /ring-025\.svg\s+27%\s+Window\s+268\.9K \/ 1M/);
+  assert.match(shown, /ring-100\.svg\s+0%\s+5h\s+resets 3h/, "an empty ring draws only its track");
+  assert.match(shown, /ring-025\.svg\s+24%\s+7d\s+resets 4d/);
+  assert.match(text(mod.sessionCards.card("s-2", "x", theme, 0)), /No status yet/);
+});
+
+test("every ring step the card can ask for ships with the mod", () => {
+  for (let p = 0; p <= 100; p += 5) {
+    const name = `ring-${String(p).padStart(3, "0")}.svg`;
+    assert.ok(fs.existsSync(path.join(runtime, "icons", name)), name);
+  }
+});
+
+// ── A step's card ─────────────────────────────────────────────────────────────
+
+test("calls are counted per slice of the run; outside it they go to the nearest slice", () => {
+  const { context } = agentsView();
+  assert.deepEqual(plain(context.callBuckets([0, 1, 5, 9, 10, 99, -5, NaN], 0, 10, 5)), [3, 0, 1, 0, 3]);
+  assert.deepEqual(plain(context.callBuckets([], 0, 10, 3)), [0, 0, 0]);
+});
+
+test("a step's card: kind, run, calls over time, and what it does while it runs", async () => {
+  const { mod } = agentsView();
+  const at = (m) => `2026-12-05T11:${String(m).padStart(2, "0")}:00Z`;
+  const call = (m, id, description) =>
+    stamp(at(m), { message: { content: [{ type: "tool_use", id, name: "Bash", input: { command: "npm test", description } }] } });
+  const file = [stamp(at(20)), call(21, "a", "Build"), call(22, "b", "Run tests"), stamp(at(30))].join("\n");
+  const reads = [];
+  mod.stepCards.read = async (f) => (reads.push(f), file);
+  const step = { ...helper("c1", "w1", "running"), description: "#2300 Code Writer #1", type: "build-code-writer", model: "sonnet", transcript: "/c.jsonl" };
+
+  const pending = [];
+  const cx = { spawn: (fn) => pending.push(fn(cx)), notify() {} };
+  mod.stepCards.want(step, cx, 0);
+  await Promise.all(pending.splice(0));
+  const now = Date.parse(at(34));
+  const shown = text(mod.stepCards.card(step, theme, now));
+  assert.match(shown, /#2300 Code Writer #1\s+build-code-writer · sonnet\s+running for 14 min · 2 calls/);
+  assert.match(shown, /\d\d:20\s+now\s+Now\s+Run tests · 12 min\s*$/);
+  // The command was only counted: it shows nowhere.
+  assert.doesNotMatch(shown, /npm test/);
+
+  // A running step is read again only after a few seconds; an ended one never.
+  mod.stepCards.want(step, cx, 1000);
+  assert.equal(pending.length, 0);
+  const done = { ...step, state: "done" };
+  mod.stepCards.want(done, cx, 10000);
+  await Promise.all(pending.splice(0));
+  assert.match(text(mod.stepCards.card(done, theme, now)), /done after 10 min · 2 calls\s+.*\d\d:20\s+\d\d:30\s*$/s);
+  mod.stepCards.want(done, cx, 99999);
+  assert.equal(pending.length, 0);
+  assert.equal(reads.length, 2);
 });

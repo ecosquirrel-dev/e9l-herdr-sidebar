@@ -1282,3 +1282,13 @@ test("every random icon is a Phosphor icon the mod ships", () => {
   for (const name of vm.runInContext("RANDOM_ICONS", h.context))
     assert.ok(fs.existsSync(path.join(runtime, "phosphor", `${name}.svg`)), name);
 });
+
+test("the space card's commit bars carry their ends: the oldest day and now", () => {
+  const h = harness();
+  assert.equal(h.context.dayLabel(Date.parse("2026-11-22T12:00:00")), "Nov 22");
+  h.mod.cards.cards.set("k", { at: Date.now(), data: { repo: "o/r", changed: 0, commits: Array(14).fill(1) } });
+  const t = new Proxy({}, { get: (_t, k) => String(k) });
+  const shown = text(h.mod.cards.card("k", "repo", null, t, "c"));
+  const oldest = h.context.dayLabel(Date.now() - 13 * 86400000);
+  assert.match(shown, new RegExp(String.raw`COMMITS\s+14 days · 14\s+${oldest}\s+now\s*$`));
+});

@@ -92,7 +92,7 @@ function read(file) {
 function load(h, file, name) {
   if (!h.kitLoaded) {
     vm.runInContext(
-      read("settings.js") + read("defaults.js") + read("views/find-node.js") + read("views/ui.js") + read("claude/subagents.js"),
+      read("settings.js") + read("defaults.js") + read("views/find-node.js") + read("views/ui.js") + read("claude/subagents.js") + read("claude/worker-card.js") + read("claude/session-card.js") + read("claude/step-card.js"),
       h.context,
     );
     h.kitLoaded = true;

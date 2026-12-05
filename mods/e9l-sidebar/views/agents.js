@@ -21,6 +21,9 @@ import {
 } from "herdr";
 import { findNode } from "./find-node.js";
 import { ClaudeSubagents } from "../claude/subagents.js";
+import { WorkerCards } from "../claude/worker-card.js";
+import { SessionCards } from "../claude/session-card.js";
+import { StepCards } from "../claude/step-card.js";
 import { loadSettings } from "../settings.js";
 import { DEFAULT_SETTINGS } from "../defaults.js";
 import { TEXT, Icon, IconButton, GroupHeader, Menu, MenuLabel, MenuOption } from "./ui.js";
@@ -77,6 +80,10 @@ const kidStatus = (k, listed) => {
   const s = listed.get(k.address) ?? k.status;
   return s === "error" ? "blocked" : s === "done" ? "idle" : s;
 };
+// A Claude helper its description calls a Worker ("Worker #2298", "Re-plan Worker for
+// issue 12") leads a branch of steps: bold, like the session name above it, so the
+// levels of a tree read apart at a glance.
+const WORKER = /\bworker\b/i;
 const SORTS = [
   { id: "priority", label: "Priority", icon: "clock" },
   { id: "grouped", label: "Grouped by space", icon: "layers" },
@@ -134,6 +141,9 @@ function duration(ms) {
 // Height of an agent or tab row under its space: tighter than the Agents list's 30, so a
 // space's rows read as one block.
 const NESTED_ROW_HEIGHT = 24;
+// A sub-agent row, and tighter the steps under a Worker, so a Worker's branch reads as one block.
+const SUB_ROW_HEIGHT = 24;
+const WORKER_STEP_HEIGHT = 20;
 
 // The agent's icon from the app's program table: a one-color glyph or a picture.
 function icon(p, size, color) {
@@ -184,6 +194,9 @@ export class Agents {
     cx.timer.every(30000, (cx) => cx.notify());
     // Claude Code's own helpers live in files, not terminals: read them every few seconds.
     this.claude = new ClaudeSubagents();
+    this.workerCards = new WorkerCards();
+    this.sessionCards = new SessionCards();
+    this.stepCards = new StepCards();
     if (!checking()) {
       const pollClaude = (cx) =>
         cx.spawn(async (cx) => {
@@ -299,13 +312,14 @@ export class Agents {
   }
 
   // The tree's lines in front of a sub-agent row: a rail, or a rail with its branch.
-  treeLines(lines, t) {
+  // `rowHeight` puts the branch's turn at the row's middle.
+  treeLines(lines, t, rowHeight = SUB_ROW_HEIGHT) {
     return lines.map((l) =>
       div()
         .self_start()
         .mt(-4)
         .w(7)
-        .h(16)
+        .h(rowHeight / 2 + 4)
         .mr(3)
         .flex_none()
         .when(Boolean(l), (el) => el.border_l(1.5).border_color(t.input))
@@ -635,7 +649,8 @@ export class Agents {
       const under = ids.has(c.parent) ? c.parent : null;
       kids.set(under, [...(kids.get(under) ?? []), c]);
     }
-    const walk = (under, lead, tail) => {
+    // `inWorker`: some helper above this level is a Worker; its steps draw tighter.
+    const walk = (under, lead, tail, inWorker) => {
       const mine = kids.get(under) ?? [];
       return mine.flatMap((c, i) => {
         const last = i === mine.length - 1 && !tail;
@@ -644,12 +659,13 @@ export class Agents {
             claude: c,
             t: { address: `cc-${c.id}`, status: c.state === "running" ? "working" : "idle" },
             lines: [...lead, last ? "└" : "├"],
+            tight: inWorker,
           },
-          ...walk(c.id, [...lead, last ? "" : "│"], false),
+          ...walk(c.id, [...lead, last ? "" : "│"], false, inWorker || WORKER.test(c.description)),
         ];
       });
     };
-    return walk(null, [], more);
+    return walk(null, [], more, false);
   }
 
   // A Claude helper: what it was asked, quietly its type, and running, done or stopped.
@@ -660,21 +676,23 @@ export class Agents {
       c.state === "running"
         ? this.status(t, { status: "working" })
         : Icon(c.state === "done" ? "check" : "x", 12).mx(1).text_color(c.state === "done" ? t.done : t.dim);
-    return h_flex()
+    const height = s.tight ? WORKER_STEP_HEIGHT : SUB_ROW_HEIGHT;
+    const worker = WORKER.test(c.description);
+    const row = h_flex()
       .id(`cc-${c.id}`)
       .pl(15)
       .pr(8)
       .rounded(8)
-      .h(24)
+      .h(height)
       .flex_none()
       .gap(0)
       .items_center()
       .text_size(TEXT.subRow)
       .cursor_pointer()
       .hover((st) => st.bg(t.hover))
-      .tooltip([c.type, c.model].filter(Boolean).join(" · ") || "Claude sub-agent")
+      // No tooltip: every helper has a card (below), and one popup at a time is enough.
       .on_click(() => run("pane.focus", { pane: a.pane }))
-      .children(this.treeLines(s.lines, t))
+      .children(this.treeLines(s.lines, t, height))
       .child(div().mr(8).child(Icon("bot", 14).text_color(t.dim)))
       .child(
         h_flex()
@@ -686,13 +704,30 @@ export class Agents {
             div()
               .min_w(0)
               .truncate()
-              .text_color(c.state === "running" ? t.foreground : t.muted)
+              // A Worker stays bright whatever its state: the icon at the right says it.
+              .text_color(c.state === "running" || WORKER.test(c.description) ? t.foreground : t.muted)
+              .when(WORKER.test(c.description), (el) => el.font_bold())
               .child(c.description),
-          )
-          .when(Boolean(c.type), (el) => el.child(this.programName(c.type, t))),
+          ),
+        // The type (general-purpose, build-code-writer, …) is in the tooltip only.
       )
       .when(below.length > 0, (el) => el.child(this.foldButton(s.t.address, below, t)))
       .child(state);
+    // Any other helper shows what it is, how long it ran and its calls over that time.
+    if (!worker)
+      return this.stepCards.wrap(
+        row.on_hover((on, cx) => on && this.stepCards.want(c, cx)),
+        c,
+        t,
+      );
+    // A Worker shows its steps and their timeline when the pointer rests on it.
+    const steps = (this.claude?.list(a.address) ?? []).filter((x) => x.parent === c.id);
+    return this.workerCards.wrap(
+      row.on_hover((on, cx) => on && this.workerCards.want([c, ...steps], cx)),
+      c,
+      steps,
+      t,
+    );
   }
 
   railRow(a, i, t) {
@@ -730,7 +765,9 @@ export class Agents {
     const when = this.since(a);
     // An agent on another machine (`vps/t7`) says which.
     const machine = a.address.includes("/") ? a.address.split("/")[0] : null;
-    return h_flex()
+    // A local Claude Code session: its card shows model, cost, context and limits.
+    const session = this.claude?.sessions?.get(a.address);
+    const row = h_flex()
       .id(`ag-${a.address}`)
       .px(8)
       .h(view.nested ? NESTED_ROW_HEIGHT : 30)
@@ -744,6 +781,7 @@ export class Agents {
       .on_hover((on, cx) => {
         if (on) this.hovered = a.address;
         else if (hovered) this.hovered = null;
+        if (on && session) this.sessionCards.want(session, cx);
         cx.notify();
       })
       .on_click(() => run("pane.focus", { pane: a.pane }))
@@ -764,6 +802,7 @@ export class Agents {
         ),
       )
       .child(this.status(t, a, view.byPriority));
+    return session ? this.sessionCards.wrap(row, session, this.rowName(a, view.label(a)), t) : row;
   }
 
   // A tab with no agent, under its space in the lists view: its program and its name.
@@ -858,6 +897,8 @@ export class Agents {
           .max_w(namesSpace ? 140 : 200)
           .truncate()
           .text_color(idle ? t.muted : t.foreground)
+          // Bold, so the session stands out from its tabs and helpers beneath.
+          .font_bold()
           .child(name),
       )
       // The space, quietly after the name.
