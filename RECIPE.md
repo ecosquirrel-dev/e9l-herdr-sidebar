@@ -39,8 +39,7 @@ expanded list:
   model) in `muted`; "running for 14 min · 46 calls" or "done after …"/"stopped after
   …"; a 30px chart of 24 bars, the tool calls per 1/24 of the run, busier bars taller and
   more opaque in `ansi4`, an empty slice a 1px `border` line; the clock times at both
-  ends ("now" while running); while it runs, last, "Now" in `working` and its last tool call's description (or tool
-  name) with how long that call has waited, or "Thinking" once its result is in. Read on
+  ends ("now" while running); no "Now" line, on this card or the Worker's. Read on
   hover from the helper's transcript (timestamps, and each call's time; commands are
   never kept), again after 5 s while running, never again once ended.
 - **Session card.** Resting on a local Claude Code agent's row for 450ms opens a card

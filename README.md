@@ -136,8 +136,7 @@ fixing and testing show as repeating bars.
 
 Rest the pointer on any other Claude helper (a planner, a code writer, a reviewer)
 for its type and model, how long it ran and how many tool calls it made, a chart of
-those calls over its run, where pauses show as gaps, and, while it runs, what it does
-now.
+those calls over its run, where pauses show as gaps.
 
 ### Space menu
 
@@ -226,14 +225,13 @@ flowchart LR
 - Outside its own folder it reads `mods/better-config/mod.json`, to show a
   Mod settings button when Better Config is installed, and for local Claude Code
   terminals `~/.claude/sessions/<pid>.json` and the sub-agent
-  `~/.claude/projects/<project>/<session>/subagents/*.meta.json` files. When the
-  pointer rests on a Claude helper row, it opens the transcripts (`*.jsonl`) of that
-  helper (and for a Worker, of its steps), and takes from them only each line's timestamp and, for a running
-  Worker, its last tool call's name and the short description the Worker wrote for
-  it ("Watch the review run"). To tell which phase a running Worker is in (review,
-  CI, merge), its tool calls' descriptions and commands are tested against fixed
-  patterns, and only the phase is kept. It never shows or keeps commands, and never
-  reads prompts, answers or tool results.
+  `~/.claude/projects/<project>/<session>/subagents/*.meta.json` files. When a session
+  parked its work in a background job (`parkedJobId`), it looks through
+  `~/.claude/sessions/` for the job's session and reads that session's helpers too.
+  When the pointer rests on a Claude helper row, it opens the transcripts (`*.jsonl`)
+  of that helper (and for a Worker, of its steps), and keeps from them only the times:
+  each line's timestamp and when each tool call was made. It never shows or keeps
+  commands, and never reads prompts, answers or tool results.
 - When the pointer rests on a Claude Code session, it reads
   `~/.claude/statusline/<session>.json`, the copy `tools/statusline-tee.js` keeps of
   what Claude Code hands its status line, and shows the model, effort, cost, context

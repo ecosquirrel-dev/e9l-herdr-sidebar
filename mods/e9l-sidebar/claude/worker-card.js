@@ -37,44 +37,6 @@ export function transcriptSpan(text) {
   return { start, end: end ?? start };
 }
 
-// What a transcript's agent does right now, from its last tool call: the call's tool, its
-// short description (the line the agent wrote for it, "Watch the review run"), when it
-// began, and whether its result is in yet. Only these fields are read: never a command,
-// a prompt, an answer or a result. Null before any tool call.
-export function transcriptActivity(text) {
-  const lines = String(text ?? "").split("\n");
-  const answered = new Set();
-  for (let i = lines.length - 1; i >= 0; i--) {
-    if (!lines[i].trim()) continue;
-    let entry;
-    try {
-      entry = JSON.parse(lines[i]);
-    } catch {
-      continue;
-    }
-    const content = entry?.message?.content;
-    if (!Array.isArray(content)) continue;
-    for (const block of content) if (block?.type === "tool_result") answered.add(block.tool_use_id);
-    for (let j = content.length - 1; j >= 0; j--) {
-      const call = content[j];
-      if (call?.type !== "tool_use") continue;
-      const label = typeof call.input?.description === "string" ? call.input.description.trim() : "";
-      const at = Date.parse(entry.timestamp);
-      return { tool: call.name ?? "Tool", label: label || null, at: Number.isNaN(at) ? null : at, pending: !answered.has(call.id) };
-    }
-  }
-  return null;
-}
-
-// The step card's line for what a running helper does: the tool call still waiting for its
-// result, or, once the result is in, that it is thinking about it.
-export function workerNow(activity, now) {
-  if (!activity) return null;
-  const what = activity.pending ? (activity.label ?? activity.tool) : "Thinking";
-  const since = activity.pending && activity.at ? ` · ${workerDuration(now - activity.at)}` : "";
-  return `${what}${since}`;
-}
-
 // A helper's tool calls in order: each its tool, when it was made, and a text of its
 // description and command (for an Agent call, its sub-agent type). The step card keeps
 // only the times.

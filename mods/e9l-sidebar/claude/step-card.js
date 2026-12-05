@@ -1,12 +1,12 @@
 // The hover card over a Claude helper that is no Worker (a planner, a code writer, a
 // reviewer): what it is, how long it ran and how many tool calls it made, a chart of
-// those calls over its run, so pauses show (waiting on a test, on a helper of its own),
-// and, while it runs, what it does now. Read from its transcript like a Worker's card:
-// timestamps, and its tool calls' names and descriptions; calls are only counted.
+// those calls over its run, so pauses show (waiting on a test, on a helper of its own).
+// Read from its transcript like a Worker's card: only timestamps, and when each tool
+// call was made; calls are only counted.
 import { div } from "gpui-kit";
 import { v_flex, h_flex, HoverCard } from "gpui-base";
 import * as fs from "fs/promises";
-import { transcriptSpan, transcriptActivity, transcriptCalls, workerDuration, workerNow, clockTime } from "./worker-card.js";
+import { transcriptSpan, transcriptCalls, workerDuration, clockTime } from "./worker-card.js";
 
 const STEP_CARD_WIDTH = 240;
 const STEP_CHART_WIDTH = STEP_CARD_WIDTH - 28; // card padding on both sides
@@ -29,7 +29,7 @@ export function callBuckets(times, start, end, count = STEP_BARS) {
 export class StepCards {
   constructor(read = (file) => fs.readFile(file, "utf8")) {
     this.read = read;
-    this.steps = new Map(); // helper id -> { at, span, activity, times, final, loading }
+    this.steps = new Map(); // helper id -> { at, span, times, final, loading }
   }
 
   // Called when the pointer reaches the helper's row: reads its transcript, unless it
@@ -39,7 +39,7 @@ export class StepCards {
     if (!helper.transcript || kept?.loading || (kept && (kept.final || now - kept.at < STEP_TTL_MS))) return;
     this.steps.set(helper.id, { ...kept, loading: true });
     cx.spawn(async (cx) => {
-      let entry = { at: now, span: null, activity: null, times: [], final: false, loading: false };
+      let entry = { at: now, span: null, times: [], final: false, loading: false };
       try {
         const text = await this.read(helper.transcript);
         const span = transcriptSpan(text);
@@ -48,7 +48,6 @@ export class StepCards {
           span,
           // Only when each call was made is kept, never what it was.
           times: transcriptCalls(text).map((call) => call.at),
-          activity: helper.state === "running" ? transcriptActivity(text) : null,
           final: helper.state !== "running" && span !== null,
         };
       } catch {
@@ -104,18 +103,6 @@ export class StepCards {
         .child(running ? "now" : clockTime(end)),
     );
 
-    // Last, what it does right now while it runs, wrapped over as many lines as it needs.
-    const doing = running ? workerNow(entry.activity, now) : null;
-    if (doing)
-      body.child(
-        h_flex()
-          .pt(10)
-          .gap(6)
-          .items_start()
-          .text_size(12)
-          .child(div().flex_none().font_semibold().text_color(t.working).child("Now"))
-          .child(div().flex_1().min_w(0).text_color(t.foreground).child(doing)),
-      );
     return body;
   }
 

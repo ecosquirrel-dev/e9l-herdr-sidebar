@@ -454,31 +454,6 @@ test("a transcript's span is its first and last timestamp; lines without one are
   assert.equal(context.transcriptSpan(null), null);
 });
 
-test("what a Worker does now is its last tool call: pending with its description, else thinking", () => {
-  const { context } = agentsView();
-  const call = (id, name, input, iso) =>
-    JSON.stringify({ type: "assistant", timestamp: iso, message: { content: [{ type: "tool_use", id, name, input }] } });
-  const result = (id, iso) =>
-    JSON.stringify({ type: "user", timestamp: iso, message: { content: [{ type: "tool_result", tool_use_id: id, content: "secret output" }] } });
-  const watch = call("b", "Bash", { command: "gh run watch 1", description: "Watch the review run" }, "2026-12-05T10:05:00Z");
-  const before = [call("a", "Bash", { command: "git push", description: "Push" }, "2026-12-05T10:00:00Z"), result("a", "2026-12-05T10:01:00Z")];
-
-  const pending = plain(context.transcriptActivity([...before, watch, ""].join("\n")));
-  assert.deepEqual(pending, { tool: "Bash", label: "Watch the review run", at: Date.parse("2026-12-05T10:05:00Z"), pending: true });
-  assert.equal(context.workerNow(pending, Date.parse("2026-12-05T10:17:00Z")), "Watch the review run · 12 min");
-
-  // Its result is in: the Worker is thinking about it, however long ago the call began.
-  const answered = context.transcriptActivity([...before, watch, result("b", "2026-12-05T10:06:00Z")].join("\n"));
-  assert.equal(answered.pending, false);
-  assert.equal(context.workerNow(answered, 0), "Thinking");
-
-  // A call without a description names its tool; nothing is taken from its command or result.
-  const read = context.transcriptActivity(call("c", "Read", { file_path: "/x" }, "2026-12-05T10:00:00Z"));
-  assert.equal(context.workerNow(read, Date.parse("2026-12-05T10:00:10Z")), "Read · <1 min");
-  assert.equal(context.transcriptActivity(JSON.stringify({ type: "user", message: { content: "hi" } })), null);
-  assert.equal(context.workerNow(null, 0), null);
-});
-
 test("durations read in minutes and hours", () => {
   const { context } = agentsView();
   const min = 60000;
@@ -693,7 +668,7 @@ test("calls are counted per slice of the run; outside it they go to the nearest 
   assert.deepEqual(plain(context.callBuckets([], 0, 10, 3)), [0, 0, 0]);
 });
 
-test("a step's card: kind, run, calls over time, and what it does while it runs", async () => {
+test("a step's card: kind, run, and its calls over time", async () => {
   const { mod } = agentsView();
   const at = (m) => `2026-12-05T11:${String(m).padStart(2, "0")}:00Z`;
   const call = (m, id, description) =>
@@ -710,7 +685,9 @@ test("a step's card: kind, run, calls over time, and what it does while it runs"
   const now = Date.parse(at(34));
   const shown = text(mod.stepCards.card(step, theme, now));
   assert.match(shown, /#2300 Code Writer #1\s+build-code-writer · sonnet\s+running for 14 min · 2 calls/);
-  assert.match(shown, /\d\d:20\s+now\s+Now\s+Run tests · 12 min\s*$/);
+  // It ends at the clock times beneath the chart: no "Now" line.
+  assert.match(shown, /\d\d:20\s+now\s*$/);
+  assert.doesNotMatch(shown, /\bNow\b|Run tests/);
   // The command was only counted: it shows nowhere.
   assert.doesNotMatch(shown, /npm test/);
 
