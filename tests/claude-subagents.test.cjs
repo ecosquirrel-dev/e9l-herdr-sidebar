@@ -80,6 +80,27 @@ test("running helpers show under their terminal; finished ones without a running
   assert.equal(tracker.list("t9").length, 0);
 });
 
+test("a session that parked its work in a background job shows the job's helpers too", async () => {
+  const { live, meta, tracker } = machine();
+  // The terminal's session handed its work to job "j-1", a process of its own outside any terminal.
+  live.files[`${HOME}/.claude/sessions/42.json`] = JSON.stringify({ sessionId: SESSION, cwd: CWD, parkedJobId: "j-1" });
+  live.files[`${HOME}/.claude/sessions/77.json`] = JSON.stringify({ sessionId: "s-job", cwd: CWD, kind: "bg", jobId: "j-1" });
+  live.files[`${HOME}/.claude/sessions/78.json`] = JSON.stringify({ sessionId: "s-other", cwd: CWD, kind: "bg", jobId: "j-2" });
+  meta("a1", { description: "Explore auth" });
+  const JOB = `${HOME}/.claude/projects/D--vscode-my-repo/s-job/subagents`;
+  live.files[`${JOB}/agent-w.meta.json`] = JSON.stringify({ description: "Worker #111" });
+  live.files[`${JOB}/agent-p.meta.json`] = JSON.stringify({ description: "#111 Plan Writer #1", parentAgentId: "w" });
+  await tracker.poll(0);
+  assert.deepEqual(
+    plain(tracker.list("t1").map((c) => `${c.id}<${c.parent}`)),
+    ["s-1/agent-a1<null", "s-job/agent-w<null", "s-job/agent-p<s-job/agent-w"],
+  );
+  // The job's session is looked up once, then kept.
+  const lookups = live.reads.filter((r) => r.endsWith("78.json")).length;
+  await tracker.poll(10000);
+  assert.equal(live.reads.filter((r) => r.endsWith("78.json")).length, lookups);
+});
+
 test("a helper goes on the first poll after it ends", async () => {
   const { meta, tracker } = machine();
   meta("a1", { description: "Explore auth" });

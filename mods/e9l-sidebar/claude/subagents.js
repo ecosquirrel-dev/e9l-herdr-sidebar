@@ -59,6 +59,7 @@ export class ClaudeSubagents {
     this.visible = new Map(); // terminal address -> helpers shown under it
     this.pids = new Map(); // terminal address -> { pid, at }
     this.sessions = new Map(); // terminal address -> its Claude Code session id, for the session card
+    this.jobs = new Map(); // background job id -> its session { sessionId, cwd }
     this.firstSeen = new Map(); // helper key -> order of first sight, for a stable list
     this.counter = 0;
     this.busy = false;
@@ -115,6 +116,37 @@ export class ClaudeSubagents {
     const session = parseJSON(await readTextFile(`${home()}/.claude/sessions/${pid}.json`));
     if (!session?.sessionId || !session.cwd) return [];
     this.sessions.set(k.address, session.sessionId);
+    const own = await this.helpersOf(session, keep);
+    // A session can hand its work to a background job (`parkedJobId`): the job runs as a
+    // process of its own, outside any terminal, with a session of its own, and the helpers
+    // it starts are written there. They show under the terminal that parked the job.
+    const job = session.parkedJobId ? await this.jobSession(session.parkedJobId) : null;
+    const out = job ? [...own, ...(await this.helpersOf(job, keep))] : own;
+    return out.sort((x, y) => this.firstSeen.get(x.id) - this.firstSeen.get(y.id));
+  }
+
+  // The session of a background job, from the `jobId` in its ~/.claude/sessions/<pid>.json.
+  // Found once, kept: a job keeps its session for as long as it runs.
+  async jobSession(jobId) {
+    if (this.jobs.has(jobId)) return this.jobs.get(jobId);
+    let names;
+    try {
+      names = await fs.readdir(`${home()}/.claude/sessions`);
+    } catch {
+      return null;
+    }
+    for (const name of names.filter((n) => n.endsWith(".json"))) {
+      const s = parseJSON(await readTextFile(`${home()}/.claude/sessions/${name}`));
+      if (s?.jobId !== jobId || !s.sessionId || !s.cwd) continue;
+      const job = { sessionId: s.sessionId, cwd: s.cwd };
+      this.jobs.set(jobId, job);
+      return job;
+    }
+    return null;
+  }
+
+  // The helpers one session wrote, from its subagents folder.
+  async helpersOf(session, keep) {
     const dir = `${home()}/.claude/projects/${claudeSlug(session.cwd)}/${session.sessionId}/subagents`;
     // A session without helpers yet has no folder.
     let names;
@@ -144,6 +176,6 @@ export class ClaudeSubagents {
         transcript: `${dir}/${base}.jsonl`,
       });
     }
-    return out.sort((x, y) => this.firstSeen.get(x.id) - this.firstSeen.get(y.id));
+    return out;
   }
 }
