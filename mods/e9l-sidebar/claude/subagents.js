@@ -75,6 +75,9 @@ export class ClaudeSubagents {
     if (this.busy) return false;
     this.busy = true;
     try {
+      // The session ids are part of what is drawn: a row gets its session card, or a
+      // card for its new session after /clear, only when the view draws again.
+      const before = JSON.stringify([...this.sessions]);
       const keep = new Set();
       const next = new Map();
       // A terminal on another machine (`vps/t7`) keeps its files there.
@@ -87,7 +90,8 @@ export class ClaudeSubagents {
       const liveAddresses = new Set(live.map((k) => k.address));
       for (const address of this.pids.keys()) if (!liveAddresses.has(address)) this.pids.delete(address);
       for (const address of this.sessions.keys()) if (!liveAddresses.has(address)) this.sessions.delete(address);
-      const changed = JSON.stringify([...next]) !== JSON.stringify([...this.visible]);
+      const changed =
+        JSON.stringify([...next]) !== JSON.stringify([...this.visible]) || JSON.stringify([...this.sessions]) !== before;
       this.visible = next;
       return changed;
     } finally {

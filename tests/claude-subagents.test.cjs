@@ -702,3 +702,15 @@ test("a step's card: kind, run, and its calls over time", async () => {
   assert.equal(pending.length, 0);
   assert.equal(reads.length, 2);
 });
+
+test("a terminal's new session id draws the view again, though its helpers stay the same", async () => {
+  const { live, tracker } = machine();
+  // No helpers at all: only the session id is news.
+  assert.equal(await tracker.poll(0), true, "the first session id is news");
+  assert.equal(tracker.sessions.get("t1"), SESSION);
+  assert.equal(await tracker.poll(1000), false, "nothing new");
+  // /clear: the same process, a new session.
+  live.files[`${HOME}/.claude/sessions/42.json`] = JSON.stringify({ sessionId: "s-2", cwd: CWD });
+  assert.equal(await tracker.poll(2000), true);
+  assert.equal(tracker.sessions.get("t1"), "s-2");
+});

@@ -997,7 +997,8 @@ export class Spaces {
       .truncate()
       .text_size(TEXT.caption)
       .text_color(t.dim)
-      .when(shown, (el) => el.tooltip(branch).child(branch));
+      // No tooltip: the space card shows the whole branch, and one popup at a time is enough.
+      .when(shown, (el) => el.child(branch));
   }
 
   // At the right: the checkout's pull request, and ahead/behind on the selected space.
@@ -1227,7 +1228,7 @@ export class Spaces {
           .when(chip, (el) => el.flex_none().max_w(NAME_BESIDE_CHIP_MAX))
           .min_w(48)
           .truncate()
-          .tooltip(w.name)
+          // No tooltip: the space card opens over the row with the whole name.
           .font_bold()
           .text_color(t.foreground)
           .child(w.name),
