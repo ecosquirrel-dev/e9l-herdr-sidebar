@@ -43,6 +43,50 @@ export function claudeShown(list) {
   return list.filter((c) => keep.has(c.id));
 }
 
+// A helper's name without the run number Claude gave it: "#2299 Test Writer #2" -> "#2299 Test Writer".
+export const claudeRepeatBase = (description) => String(description ?? "").replace(/\s*#\d+\s*$/, "");
+// That run number, or null: "#2299 Test Writer #2" -> 2.
+const repeatNumber = (description) => {
+  const m = /#(\d+)\s*$/.exec(String(description ?? ""));
+  return m ? Number(m[1]) : null;
+};
+
+// The state one row shows for every run of a repeated helper, runs in the order first seen.
+// Running while any run still runs; otherwise how the last run ended.
+export function claudeRepeatState(runs) {
+  if (runs.some((r) => r.state === "running")) return "running";
+  return runs.at(-1)?.state ?? "done";
+}
+
+// Siblings that are runs of the same helper ("Test Writer #1", "Test Writer #2" under one
+// Worker) become one row: it keeps the first run's place and id, so the row and its fold
+// stay put, and counts up its number. The later runs' children hang under that row.
+// A run joins only with the very same name or the next number: "Worker #2299" after
+// "Worker #2301" names another issue, not a second run.
+export function claudeRepeats(list) {
+  const first = new Map(); // parent + base name -> the row that stands for every run
+  const alias = new Map(); // a later run's id -> the row's id
+  const rows = [];
+  for (const c of list) {
+    const key = `${alias.get(c.parent) ?? c.parent}\n${claudeRepeatBase(c.description)}`;
+    const row = first.get(key);
+    const again = row && (c.description === row.description || repeatNumber(c.description) === row.runs.length + 1);
+    if (!again) {
+      const own = { ...c, parent: alias.get(c.parent) ?? c.parent, runs: [c] };
+      if (!row) first.set(key, own);
+      rows.push(own);
+      continue;
+    }
+    alias.set(c.id, row.id);
+    row.runs.push(c);
+  }
+  return rows.map((row) =>
+    row.runs.length === 1
+      ? row
+      : { ...row, description: `${claudeRepeatBase(row.description)} #${row.runs.length}`, state: claudeRepeatState(row.runs) },
+  );
+}
+
 const isClaude = (k) =>
   k.report?.app === "claude-code" || k.status?.app === "claude-code" || k.agent === "claude-code" || k.program?.key === "claude";
 
@@ -178,6 +222,8 @@ export class ClaudeSubagents {
         state: claudeSubagentState(meta),
         // Its transcript, beside the meta file: a Worker's card reads only its timestamps.
         transcript: `${dir}/${base}.jsonl`,
+        // Read again by the transcript pane, so it knows when the helper ends.
+        meta: `${dir}/${name}`,
       });
     }
     return out;

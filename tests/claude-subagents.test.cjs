@@ -47,7 +47,7 @@ function machine() {
     .replace(/^import\s+[\s\S]*?;\n/gm, "")
     .replaceAll("export ", "");
   vm.runInContext(
-    `${source}\nglobalThis.ClaudeSubagents = ClaudeSubagents; globalThis.claudeSlug = claudeSlug; globalThis.claudeSubagentState = claudeSubagentState; globalThis.claudeShown = claudeShown;`,
+    `${source}\nglobalThis.ClaudeSubagents = ClaudeSubagents; globalThis.claudeSlug = claudeSlug; globalThis.claudeSubagentState = claudeSubagentState; globalThis.claudeShown = claudeShown; globalThis.claudeRepeats = claudeRepeats; globalThis.claudeRepeatBase = claudeRepeatBase;`,
     context,
   );
   return { live, meta, context, tracker: new context.ClaudeSubagents() };
@@ -193,6 +193,54 @@ test("a Worker's whole branch goes the moment the Worker ends", async () => {
   assert.equal(tracker.list("t1").length, 0);
 });
 
+test("a helper's run number is the trailing #N; a leading issue number stays", () => {
+  const { context } = machine();
+  assert.equal(context.claudeRepeatBase("#2299 Test Writer #2"), "#2299 Test Writer");
+  assert.equal(context.claudeRepeatBase("Worker #2299"), "Worker");
+  assert.equal(context.claudeRepeatBase("Plan the fix"), "Plan the fix");
+});
+
+test("runs of one helper under one parent become one row that keeps its place and counts up", () => {
+  const { context } = machine();
+  const h = (id, description, parent = "w") => ({ id, description, parent, state: "done" });
+  const rows = context.claudeRepeats([
+    { id: "w0", description: "Worker #2301", parent: null, state: "running" },
+    { id: "w", description: "Worker #2299", parent: null, state: "running" },
+    h("code", "#2299 Code Writer #1"),
+    h("test1", "#2299 Test Writer #1"),
+    h("plan", "#2299 Plan Writer #1"),
+    h("test2", "#2299 Test Writer #2"),
+    h("deep", "Read the spec", "test2"),
+    // Another issue's Worker is not a second run, and the same name under it is another helper.
+    { id: "w2", description: "Worker #2298", parent: null, state: "running" },
+    h("test3", "#2299 Test Writer #1", "w2"),
+  ]);
+  assert.deepEqual(
+    plain(rows.map((c) => `${c.id}<${c.parent}:${c.description}`)),
+    [
+      "w0<null:Worker #2301",
+      "w<null:Worker #2299",
+      "code<w:#2299 Code Writer #1",
+      "test1<w:#2299 Test Writer #2",
+      "plan<w:#2299 Plan Writer #1",
+      "deep<test1:Read the spec",
+      "w2<null:Worker #2298",
+      "test3<w2:#2299 Test Writer #1",
+    ],
+  );
+  assert.deepEqual(plain(rows[3].runs.map((c) => c.id)), ["test1", "test2"]);
+});
+
+test("a repeated helper's row runs while any run runs, else shows how the last run ended", () => {
+  const { context } = machine();
+  const run = (id, state) => ({ id, description: `Test Writer #${id}`, parent: "w", state });
+  const state = (...runs) => context.claudeRepeats(runs)[0].state;
+  assert.equal(state(run(1, "running"), run(2, "done")), "running");
+  assert.equal(state(run(1, "done"), run(2, "running")), "running");
+  assert.equal(state(run(1, "done"), run(2, "stopped")), "stopped");
+  assert.equal(state(run(1, "stopped"), run(2, "done")), "done");
+});
+
 test("claudeShown keeps running helpers, their ancestors and descendants, nothing else", () => {
   const { context } = machine();
   const c = (id, parent, state) => ({ id, parent, state });
@@ -236,12 +284,13 @@ function agentsView() {
     return proxy;
   };
   const commands = [];
+  const paneList = [];
   const context = {
     Date, JSON, Map, Set, Math, console,
     div: element, svg: (p) => element().child(`svg:${p}`), image: element, v_flex: element, h_flex: element,
     Popover: { new: element },
     HoverCard: { new: (id) => element().id(id) },
-    agents: () => [], terminals: () => [], panes: () => [], focused: () => null, spaces: () => [],
+    agents: () => [], terminals: () => [], panes: () => paneList, focused: () => null, spaces: () => [],
     run: (name, args) => commands.push({ name, args }),
     theme: () => new Proxy({}, { get: (_t, k) => String(k) }),
     shared: () => undefined, setShared() {}, setAgentOrder() {},
@@ -262,7 +311,7 @@ function agentsView() {
   mod.init({}, { timer: { every() {} }, notify() {}, focus_handle: () => ({}), spawn() {} });
   // readView() sets the listed statuses before rows are drawn.
   mod.listed = new Map();
-  return { mod, commands, context };
+  return { mod, commands, context, paneList };
 }
 
 const find = (node, id) => (node?.id === id ? node : node?.nodes?.map((n) => find(n, id)).find(Boolean));
@@ -274,7 +323,7 @@ const boldText = (node) =>
 const view = { all: [], childrenByParent: new Map(), shown: null, byPriority: false, nested: true, now: 0, label: () => "Work" };
 const parent = { address: "t1", pane: "p-t1", status: "working", tab: "a", program: { name: "Claude Code" } };
 
-test("Claude helpers hang under their agent, running and done, and a click focuses the agent", () => {
+test("Claude helpers hang under their agent, running and done, and a click opens the session", () => {
   const { mod, commands } = agentsView();
   mod.claude.visible.set("t1", [
     { id: "s/a1", description: "Explore auth", type: "Explore", model: "sonnet", state: "running" },
@@ -292,8 +341,11 @@ test("Claude helpers hang under their agent, running and done, and a click focus
   assert.equal(typeof rows[1].tooltip, "function", "no tooltip");
   // The fold button counts them too.
   assert.ok(find(rows[0], "fold-t1"));
+  // A done helper's row goes to the agent too, and opens its session beside it.
   rows[2].handlers.click();
-  assert.deepEqual(plain(commands), [{ name: "pane.focus", args: { pane: "p-t1" } }]);
+  assert.deepEqual(plain(commands.map((c) => c.name)), ["pane.focus", "pane.split"]);
+  assert.deepEqual(plain(commands[0].args), { pane: "p-t1" });
+  assert.equal(commands[1].args.props.title, "Review diff");
 });
 
 test("folding the agent hides its Claude helpers, and an agent without any draws one row", () => {
@@ -541,14 +593,38 @@ test("a Worker row carries a card; resting on it reads only its steps' transcrip
   assert.deepEqual(reads, ["/w.jsonl"]);
 });
 
-test("a helper's name shows exactly as Claude Code recorded it, and the row focuses the agent", () => {
-  const { mod, commands } = agentsView();
-  mod.claude.visible.set("t1", [helper("#2190 Plan Writer [2]", null)]);
+test("a helper's name shows exactly as Claude Code recorded it, and its row opens its session below the agent", () => {
+  const { mod, commands, paneList } = agentsView();
+  const h = { ...helper("#2190 Plan Writer [2]", null, "done"), transcript: "/a.jsonl", meta: "/a.meta.json" };
+  mod.claude.visible.set("t1", [h]);
+  // The pane an earlier click opened goes; the agent's own pane stays.
+  paneList.push({ pane: "p-t1", terminal: "t1" }, { pane: "p-old", terminal: null, mod: "e9l-sidebar" });
   const [, card] = mod.agentWithSubs(parent, 0, view, theme);
   const row = rowOf(card);
   assert.match(text(row), /#2190 Plan Writer \[2\]/);
   row.handlers.click();
-  assert.deepEqual(plain(commands), [{ name: "pane.focus", args: { pane: "p-t1" } }]);
+  assert.deepEqual(plain(commands), [
+    { name: "pane.focus", args: { pane: "p-t1" } },
+    { name: "pane.close", args: { pane: "p-old" } },
+    {
+      name: "pane.split",
+      args: {
+        direction: "down",
+        pane: "p-t1",
+        mod: "e9l-sidebar",
+        props: {
+          view: "transcript",
+          title: "#2190 Plan Writer [2]",
+          runs: [{ title: "#2190 Plan Writer [2]", transcript: "/a.jsonl", meta: "/a.meta.json" }],
+        },
+      },
+    },
+  ]);
+  // A second click on the same helper only closes its pane.
+  commands.length = 0;
+  paneList.splice(0, paneList.length, { pane: "p-t1", terminal: "t1" }, { pane: "p-new", terminal: null, mod: "e9l-sidebar" });
+  row.handlers.click();
+  assert.deepEqual(plain(commands.map((c) => `${c.name} ${c.args.pane}`)), ["pane.focus p-t1", "pane.close p-new"]);
 });
 
 // ── A session's card ──────────────────────────────────────────────────────────
