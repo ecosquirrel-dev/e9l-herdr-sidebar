@@ -13,7 +13,6 @@ import { PanelToggle } from "./views/panel-toggle.js";
 import { Tabs } from "./views/tabs.js";
 import { SpaceMenu } from "./views/space-menu.js";
 import { IconPicker } from "./views/icon-picker.js";
-import { Transcript } from "./claude/transcript.js";
 
 const PARTS = {
   lists: Lists,
@@ -24,8 +23,6 @@ const PARTS = {
   tabs: Tabs,
   "space-menu": SpaceMenu,
   "icon-picker": IconPicker,
-  // A Claude helper's session, in the pane a click on its row opens.
-  transcript: Transcript,
 };
 
 export default class E9lSidebar extends View {

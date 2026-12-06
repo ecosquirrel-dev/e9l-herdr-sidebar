@@ -65,7 +65,7 @@ export class Lists {
       if (this.tab !== "spaces") return root.child(this.agents.render({ view, heading: false }));
     }
 
-    // Spaces, each with its tabs and agents beneath in tab order, so rows don't move as
+    // Spaces, each with its agents and then its other tabs beneath, in tab order, so rows don't move as
     // their state changes; next-agent keys follow that order.
     const nested = { ...view, sort: { id: "grouped" }, byPriority: false, nested: true };
     const order = [];
@@ -91,11 +91,15 @@ export class Lists {
     // Every tab shows: a tab with agents as its agents, any other as itself.
     const shownTab = "shownTab" in view ? view.shownTab : focused()?.tab;
     this.spaces.under = ({ w, tree, kids }) => {
-      const items = w.tabs.flatMap((tab) =>
-        hasAgentTab.has(tab.id)
-          ? (agentsByTab.get(tab.id) ?? []).map((a) => ({ a }))
-          : tab.settled ? [] : [{ tab }],
+      // Agents (Claude Code and the like) first, plain tabs (a shell) after them; each part
+      // keeps tab order, so rows still don't move as their state changes.
+      const agentItems = w.tabs.flatMap((tab) =>
+        hasAgentTab.has(tab.id) ? (agentsByTab.get(tab.id) ?? []).map((a) => ({ a })) : [],
       );
+      const tabItems = w.tabs.flatMap((tab) =>
+        hasAgentTab.has(tab.id) || tab.settled ? [] : [{ tab }],
+      );
+      const items = [...agentItems, ...tabItems];
       for (const x of items) if (x.a) order.push(x.a.address);
       const before = tree ? [tree.startsWith("└") ? "" : "│"] : [];
       return items.flatMap((x, i) => {

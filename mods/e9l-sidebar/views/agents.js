@@ -20,16 +20,13 @@ import {
   checking,
 } from "herdr";
 import { findNode } from "./find-node.js";
-import { ClaudeSubagents, claudeRepeats } from "../claude/subagents.js";
+import { ClaudeSubagents } from "../claude/subagents.js";
 import { WorkerCards } from "../claude/worker-card.js";
 import { SessionCards } from "../claude/session-card.js";
 import { StepCards } from "../claude/step-card.js";
 import { loadSettings } from "../settings.js";
 import { DEFAULT_SETTINGS } from "../defaults.js";
 import { TEXT, Icon, IconButton, GroupHeader, Menu, MenuLabel, MenuOption } from "./ui.js";
-
-// The mod a helper's transcript pane runs: this one, with `view: "transcript"`.
-const TRANSCRIPT_MOD = "e9l-sidebar";
 
 // The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
 const narrow = () => (findNode(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
@@ -73,8 +70,10 @@ function title(tab, l) {
     !path &&
     !live.includes("@") &&
     live.toLowerCase() !== l?.program?.key;
-  // A tab nobody named takes the agent's own title, as Herdr's tab bar does.
-  return (tab.name === prog || !tab.named) && telling ? live : tab.name;
+  // A tab nobody named takes the agent's own title, as Herdr's tab bar does. Its name is
+  // then only its position ("2"): the tab bar shows the program instead, and so do we.
+  const base = tab.named ? tab.name : (prog ?? "Terminal");
+  return (tab.name === prog || !tab.named) && telling ? live : base;
 }
 const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
 // A sub-agent without a pane isn't in agents(): its raw word, error counting as
@@ -164,7 +163,8 @@ function agentLabel(paneByTab = new Map(), tabCounts = new Map(), tabById = null
     if (!tab) return a.title || a.program?.name || "";
     const pane = paneByTab.get(tab.id);
     const many = tabCounts.get(tab.id) > 1;
-    return title(many ? { ...tab, named: false } : tab, many ? a : pane);
+    // The agent knows its own program and title when its tab's lead pane isn't known.
+    return title(many ? { ...tab, named: false } : tab, many ? a : (pane ?? a));
   };
 }
 
@@ -645,8 +645,7 @@ export class Agents {
   // shown hangs on the agent itself. `t` carries the address the fold keys by and
   // the word the fold button colors by: running counts as working.
   claudeSubs(a, more) {
-    // Repeated runs of one helper draw as one row; the Worker card still reads every run.
-    const list = claudeRepeats(this.claude?.list(a.address) ?? []);
+    const list = this.claude?.list(a.address) ?? [];
     const ids = new Set(list.map((c) => c.id));
     const kids = new Map();
     for (const c of list) {
@@ -672,33 +671,8 @@ export class Agents {
     return walk(null, [], more, false);
   }
 
-  // A helper has no terminal of its own: a click goes to the Claude terminal that started
-  // it and shows the helper's session in a pane below it, running or ended. One such pane
-  // at a time: the one a click opened before closes, and a second click on the same helper
-  // only closes it. A repeated helper shows every run.
-  openTranscript(c, a) {
-    run("pane.focus", { pane: a.pane });
-    // The sidebar is a layout block, never a pane: a pane of this mod is a transcript.
-    const open = panes().filter((p) => p.mod === TRANSCRIPT_MOD);
-    for (const p of open) run("pane.close", { pane: p.pane });
-    if (open.length && this.transcriptOf === c.id) {
-      this.transcriptOf = null;
-      return;
-    }
-    this.transcriptOf = c.id;
-    run("pane.split", {
-      direction: "down",
-      pane: a.pane,
-      mod: TRANSCRIPT_MOD,
-      props: {
-        view: "transcript",
-        title: c.description,
-        runs: (c.runs ?? [c]).map((r) => ({ title: r.description, transcript: r.transcript, meta: r.meta })),
-      },
-    });
-  }
-
   // A Claude helper: what it was asked, quietly its type, and running, done or stopped.
+  // It has no terminal, so a click goes to the Claude terminal that started it.
   claudeRow(t, s, a, below = []) {
     const c = s.claude;
     const state =
@@ -720,7 +694,7 @@ export class Agents {
       .cursor_pointer()
       .hover((st) => st.bg(t.hover))
       // No tooltip: every helper has a card (below), and one popup at a time is enough.
-      .on_click(() => this.openTranscript(c, a))
+      .on_click(() => run("pane.focus", { pane: a.pane }))
       .children(this.treeLines(s.lines, t, height))
       .child(div().mr(8).child(Icon("bot", 14).text_color(t.dim)))
       .child(
@@ -840,8 +814,8 @@ export class Agents {
       ? (view.panesByTab.get(tab.id) ?? [])
       : panes().filter((p) => p.tab === tab.id);
     const l = lead(tab, tabPanes);
-    // The tab's title, as Herdr's tab bar shows it.
-    const name = tab.name;
+    // The tab's title, as Herdr's tab bar shows it: not tab.name, a position ("2") when unnamed.
+    const name = title(tab, l);
     const prog = l?.program?.name;
     // A mod's pane runs no program, but any of them may publish its own icon in
     // shared("pane-heads"), as a file tab does, else the mod may publish one, as Better Tabs reads them.
@@ -903,7 +877,9 @@ export class Agents {
   // `agent_name: "title"` the terminal's live title, what the agent says it's doing.
   // Either falls back to the other. The icon says which agent it is.
   rowName(a, label) {
-    const tab = a.tab_name || label;
+    // `label` already holds the tab's title; `a.tab_name` is the bare name, a position ("2")
+    // for a tab nobody named, so it only stands in when there is no label.
+    const tab = label || a.tab_name;
     return this.nameBy === "title" ? clean(a.title) || tab : tab;
   }
 
