@@ -47,7 +47,7 @@ function machine() {
     .replace(/^import\s+[\s\S]*?;\n/gm, "")
     .replaceAll("export ", "");
   vm.runInContext(
-    `${source}\nglobalThis.ClaudeSubagents = ClaudeSubagents; globalThis.claudeSlug = claudeSlug; globalThis.claudeSubagentState = claudeSubagentState; globalThis.claudeShown = claudeShown;`,
+    `${source}\nglobalThis.ClaudeSubagents = ClaudeSubagents; globalThis.claudeSlug = claudeSlug; globalThis.claudeSubagentState = claudeSubagentState; globalThis.claudeShown = claudeShown; globalThis.claudeRepeats = claudeRepeats; globalThis.claudeRepeatBase = claudeRepeatBase;`,
     context,
   );
   return { live, meta, context, tracker: new context.ClaudeSubagents() };
@@ -191,6 +191,54 @@ test("a Worker's whole branch goes the moment the Worker ends", async () => {
   meta("w1", { description: "Worker 1", finished: true });
   await tracker.poll(1);
   assert.equal(tracker.list("t1").length, 0);
+});
+
+test("a helper's run number is the trailing #N; a leading issue number stays", () => {
+  const { context } = machine();
+  assert.equal(context.claudeRepeatBase("#2299 Test Writer #2"), "#2299 Test Writer");
+  assert.equal(context.claudeRepeatBase("Worker #2299"), "Worker");
+  assert.equal(context.claudeRepeatBase("Plan the fix"), "Plan the fix");
+});
+
+test("runs of one helper under one parent become one row that keeps its place and counts up", () => {
+  const { context } = machine();
+  const h = (id, description, parent = "w") => ({ id, description, parent, state: "done" });
+  const rows = context.claudeRepeats([
+    { id: "w0", description: "Worker #2301", parent: null, state: "running" },
+    { id: "w", description: "Worker #2299", parent: null, state: "running" },
+    h("code", "#2299 Code Writer #1"),
+    h("test1", "#2299 Test Writer #1"),
+    h("plan", "#2299 Plan Writer #1"),
+    h("test2", "#2299 Test Writer #2"),
+    h("deep", "Read the spec", "test2"),
+    // Another issue's Worker is not a second run, and the same name under it is another helper.
+    { id: "w2", description: "Worker #2298", parent: null, state: "running" },
+    h("test3", "#2299 Test Writer #1", "w2"),
+  ]);
+  assert.deepEqual(
+    plain(rows.map((c) => `${c.id}<${c.parent}:${c.description}`)),
+    [
+      "w0<null:Worker #2301",
+      "w<null:Worker #2299",
+      "code<w:#2299 Code Writer #1",
+      "test1<w:#2299 Test Writer #2",
+      "plan<w:#2299 Plan Writer #1",
+      "deep<test1:Read the spec",
+      "w2<null:Worker #2298",
+      "test3<w2:#2299 Test Writer #1",
+    ],
+  );
+  assert.deepEqual(plain(rows[3].runs.map((c) => c.id)), ["test1", "test2"]);
+});
+
+test("a repeated helper's row runs while any run runs, else shows how the last run ended", () => {
+  const { context } = machine();
+  const run = (id, state) => ({ id, description: `Test Writer #${id}`, parent: "w", state });
+  const state = (...runs) => context.claudeRepeats(runs)[0].state;
+  assert.equal(state(run(1, "running"), run(2, "done")), "running");
+  assert.equal(state(run(1, "done"), run(2, "running")), "running");
+  assert.equal(state(run(1, "done"), run(2, "stopped")), "stopped");
+  assert.equal(state(run(1, "stopped"), run(2, "done")), "done");
 });
 
 test("claudeShown keeps running helpers, their ancestors and descendants, nothing else", () => {
@@ -713,4 +761,19 @@ test("a terminal's new session id draws the view again, though its helpers stay 
   live.files[`${HOME}/.claude/sessions/42.json`] = JSON.stringify({ sessionId: "s-2", cwd: CWD });
   assert.equal(await tracker.poll(2000), true);
   assert.equal(tracker.sessions.get("t1"), "s-2");
+});
+
+test("in the agent's tree a repeated helper draws once, as its last number, and the Worker card still has every run", () => {
+  const { mod } = agentsView();
+  mod.claude.visible.set("t1", [
+    { id: "w", description: "Worker #2299", type: "general-purpose", state: "running", parent: null },
+    { id: "a", description: "#2299 Test Writer #1", type: "general-purpose", state: "done", parent: "w" },
+    { id: "b", description: "#2299 Plan Writer #1", type: "general-purpose", state: "done", parent: "w" },
+    { id: "c", description: "#2299 Test Writer #2", type: "general-purpose", state: "running", parent: "w" },
+  ]);
+  const rows = mod.agentWithSubs(parent, 0, view, theme);
+  const all = rows.map(text).join("\n");
+  assert.equal((all.match(/Test Writer/g) ?? []).length, 1);
+  assert.match(all, /#2299 Test Writer #2[\s\S]*#2299 Plan Writer #1/, "keeps the first run's place");
+  assert.equal(mod.claude.list("t1").length, 4, "the tracker still lists every run");
 });
