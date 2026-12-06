@@ -104,6 +104,15 @@ test("Spaces shows each space's tabs beneath it, as their agents where they have
   assert.deepEqual(live.order, ["t1", "t3", "t2"]);
 });
 
+test("under a space its agents come first, a shell tab before them in tab order moves below", async () => {
+  const { mod, live } = await harness();
+  // Tab order: shell d, agent a, shell e, agent b.
+  live.spaces[0].tabs = [{ id: "d", name: "d" }, { id: "a", name: "a" }, { id: "e", name: "e" }, { id: "b", name: "b" }];
+  const drawn = ids(mod.render()).filter((id) => /^(space-(shop|docs)|ag-t\d|tab-\w)$/.test(id));
+  assert.deepEqual(drawn, ["space-shop", "ag-t1", "ag-t3", "tab-d", "tab-e", "space-docs", "ag-t2"]);
+  assert.deepEqual(live.order, ["t1", "t3", "t2"], "next-agent keys follow the drawn order");
+});
+
 test("the Agents tab counts agents, and picking a tab keeps it", async () => {
   const { mod, stored, cx } = await harness();
   const root = mod.render();
