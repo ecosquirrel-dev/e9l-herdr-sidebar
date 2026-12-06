@@ -20,7 +20,7 @@ import {
   checking,
 } from "herdr";
 import { findNode } from "./find-node.js";
-import { ClaudeSubagents } from "../claude/subagents.js";
+import { ClaudeSubagents, claudeRepeats } from "../claude/subagents.js";
 import { WorkerCards } from "../claude/worker-card.js";
 import { SessionCards } from "../claude/session-card.js";
 import { StepCards } from "../claude/step-card.js";
@@ -645,7 +645,8 @@ export class Agents {
   // shown hangs on the agent itself. `t` carries the address the fold keys by and
   // the word the fold button colors by: running counts as working.
   claudeSubs(a, more) {
-    const list = this.claude?.list(a.address) ?? [];
+    // Repeated runs of one helper draw as one row; the Worker card still reads every run.
+    const list = claudeRepeats(this.claude?.list(a.address) ?? []);
     const ids = new Set(list.map((c) => c.id));
     const kids = new Map();
     for (const c of list) {
