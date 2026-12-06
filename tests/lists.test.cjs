@@ -46,6 +46,7 @@ async function harness({ settings = {}, tab = null, panes = [], sharedValues = {
   });
   const agents = [agent("t1", "shop", "a", "idle"), agent("t2", "docs", "c", "done"), agent("t3", "shop", "b", "blocked")];
   live.agents = agents;
+  live.spaces = spaces;
   const cx = { notify() {}, stop_propagation() {}, timer: { every() {} }, focus_handle: () => ({}), spawn: (fn) => pending.push(fn(cx)) };
   const context = {
     Date, JSON, Map, Set, Math, console,
@@ -98,8 +99,8 @@ test("Spaces shows each space's tabs beneath it, as their agents where they have
   const { mod, live } = await harness();
   const drawn = ids(mod.render()).filter((id) => /^(space-(shop|docs)|ag-t\d|tab-\w)$/.test(id));
   assert.deepEqual(drawn, ["space-shop", "ag-t1", "ag-t3", "tab-d", "space-docs", "ag-t2"]);
-  // Its tab's title, then its program, quietly.
-  assert.match(text(find(mod.render(), "ag-t1")), /^\s*1\s+Claude Code/);
+  // A tab nobody named, whose agent has no telling title, reads as Herdr's tab bar: its program, not "1".
+  assert.match(text(find(mod.render(), "ag-t1")), /^\s*Claude Code\s*$/);
   assert.deepEqual(live.order, ["t1", "t3", "t2"]);
 });
 
@@ -175,8 +176,25 @@ test("a split mod tab shows the head any of its panes published", async () => {
 });
 
 test("an Agents row reads its tab's title, then its space", async () => {
-  const { mod } = await harness({ tab: "agents" });
-  assert.match(text(find(mod.render(), "ag-t1")), /^\s*1\s+shop/);
+  const { mod, live } = await harness({ tab: "agents" });
+  live.agents[0].title = "✳ Herdr Sidebar Issues";
+  assert.match(text(find(mod.render(), "ag-t1")), /^\s*Herdr Sidebar Issues\s+shop/, "not its position, 1");
+});
+
+test("a tab nobody named reads as Herdr's tab bar: its agent's title, else its program, never its position", async () => {
+  const { mod, live } = await harness({
+    panes: [
+      { pane: "p-t1", terminal: "t1", tab: "a", cwd: "/shop", title: "✳ Herdr Sidebar Issues", program: { name: "Claude Code", agent: true, key: "claude" } },
+      { pane: "p-d", terminal: "t4", tab: "d", cwd: "/shop", title: "~/shop", program: { name: "bash" } },
+    ],
+  });
+  for (const s of live.spaces) for (const tab of s.tabs) tab.name = String(s.tabs.indexOf(tab) + 1);
+  const tree = mod.render();
+  assert.match(text(find(tree, "ag-t1")), /Herdr Sidebar Issues/);
+  assert.match(text(find(tree, "tab-d")), /^\s*bash\s*$/);
+  // Once someone names it, that name stays.
+  live.spaces[0].tabs[2] = { ...live.spaces[0].tabs[2], name: "Server", named: true };
+  assert.match(text(find(mod.render(), "tab-d")), /^\s*Server/);
 });
 
 test("a mod's tab shows the icon the mod publishes, and a tab with neither keeps the gap", async () => {
@@ -313,7 +331,8 @@ test("under its space, a row with a program icon drops the program's name; one w
   live.agents[0].program = { name: "Claude Code", icon: "icons/claude.svg", tint: true };
   const tree = mod.render();
   assert.doesNotMatch(text(find(tree, "ag-t1")), /Claude Code/, "the icon already says Claude Code");
-  assert.doesNotMatch(text(find(tree, "tab-d")), /Node/, "the icon already says Node");
+  // An unnamed tab is called after its program, as the tab bar does; the icon adds no second "Node".
+  assert.equal(text(find(tree, "tab-d")).match(/Node/g).length, 1, "the name once, no program label after it");
   assert.match(text(find(tree, "ag-t3")), /Claude Code/, "without an icon the name stays");
 });
 

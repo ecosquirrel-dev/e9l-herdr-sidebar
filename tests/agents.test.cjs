@@ -116,7 +116,8 @@ function agents(sort) {
   const mod = load(h, "views/agents.js", "Agents");
   mod.init({}, cx);
   h.live.shared["agents.sort"] = sort;
-  const tab = (id, name) => ({ id, name });
+  // Each was named by someone: Herdr names an unnamed tab by its position ("2").
+  const tab = (id, name) => ({ id, name, named: true });
   h.live.spaces = [
     { id: "shop", name: "shop", tabs: [tab("a", "Work"), tab("f", "INS-7 fix")] },
     { id: "wt", name: "PR-6", tabs: [tab("b", "Review")] },

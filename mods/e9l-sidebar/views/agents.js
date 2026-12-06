@@ -73,8 +73,10 @@ function title(tab, l) {
     !path &&
     !live.includes("@") &&
     live.toLowerCase() !== l?.program?.key;
-  // A tab nobody named takes the agent's own title, as Herdr's tab bar does.
-  return (tab.name === prog || !tab.named) && telling ? live : tab.name;
+  // A tab nobody named takes the agent's own title, as Herdr's tab bar does. Its name is
+  // then only its position ("2"): the tab bar shows the program instead, and so do we.
+  const base = tab.named ? tab.name : (prog ?? "Terminal");
+  return (tab.name === prog || !tab.named) && telling ? live : base;
 }
 const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
 // A sub-agent without a pane isn't in agents(): its raw word, error counting as
@@ -164,7 +166,8 @@ function agentLabel(paneByTab = new Map(), tabCounts = new Map(), tabById = null
     if (!tab) return a.title || a.program?.name || "";
     const pane = paneByTab.get(tab.id);
     const many = tabCounts.get(tab.id) > 1;
-    return title(many ? { ...tab, named: false } : tab, many ? a : pane);
+    // The agent knows its own program and title when its tab's lead pane isn't known.
+    return title(many ? { ...tab, named: false } : tab, many ? a : (pane ?? a));
   };
 }
 
@@ -840,8 +843,8 @@ export class Agents {
       ? (view.panesByTab.get(tab.id) ?? [])
       : panes().filter((p) => p.tab === tab.id);
     const l = lead(tab, tabPanes);
-    // The tab's title, as Herdr's tab bar shows it.
-    const name = tab.name;
+    // The tab's title, as Herdr's tab bar shows it: not tab.name, a position ("2") when unnamed.
+    const name = title(tab, l);
     const prog = l?.program?.name;
     // A mod's pane runs no program, but any of them may publish its own icon in
     // shared("pane-heads"), as a file tab does, else the mod may publish one, as Better Tabs reads them.
@@ -903,7 +906,9 @@ export class Agents {
   // `agent_name: "title"` the terminal's live title, what the agent says it's doing.
   // Either falls back to the other. The icon says which agent it is.
   rowName(a, label) {
-    const tab = a.tab_name || label;
+    // `label` already holds the tab's title; `a.tab_name` is the bare name, a position ("2")
+    // for a tab nobody named, so it only stands in when there is no label.
+    const tab = label || a.tab_name;
     return this.nameBy === "title" ? clean(a.title) || tab : tab;
   }
 
